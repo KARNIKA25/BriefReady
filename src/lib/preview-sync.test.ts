@@ -49,6 +49,7 @@ function makeSession(items: BriefItem[]): BriefSession {
     pendingChanges: [],
     preview: null,
     contradictions: [],
+    sampleOutput: null,
   };
 }
 

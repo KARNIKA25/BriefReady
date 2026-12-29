@@ -6,6 +6,7 @@ import {
   PREVIEW_SECTION_STATUSES,
   PREVIEW_SECTION_TYPES,
   QUESTION_PRIORITIES,
+  SAMPLE_STYLE_PRESETS,
 } from "./types";
 
 export const analyzeInputSchema = z.object({
@@ -562,4 +563,207 @@ export const PREVIEW_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
     },
   },
   required: ["canPreview", "reasonIfNoPreview", "pages"],
+};
+
+// --- Sample output schemas (interactive draft example of client request) ---
+
+export const sampleOutputInputSchema = z.object({
+  isWebsiteProject: z.boolean(),
+  sources: z.array(sourceDocumentInputSchema).min(1).max(20),
+  items: z.array(briefItemContextSchema).max(100),
+});
+
+export const sampleCardItemSchema = z.object({
+  title: z.string().min(1).max(120),
+  subtitle: z.string().max(120).nullable(),
+  meta: z.string().max(80).nullable(),
+  description: z.string().max(260).nullable(),
+  isPlaceholder: z.boolean(),
+});
+
+export const sampleWebsiteSectionSchema = z.object({
+  id: z.string().min(1).max(64),
+  type: z.enum(PREVIEW_SECTION_TYPES),
+  heading: z.string().min(1).max(140),
+  subheading: z.string().max(260).nullable(),
+  body: z.string().max(500).nullable(),
+  ctaLabel: z.string().max(60).nullable(),
+  isPlaceholder: z.boolean(),
+  cards: z.array(sampleCardItemSchema).max(8),
+});
+
+export const sampleWebsitePageSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(60),
+  route: z.string().min(1).max(60),
+  sections: z.array(sampleWebsiteSectionSchema).max(10),
+});
+
+export const sampleDocumentSectionSchema = z.object({
+  id: z.string().min(1).max(64),
+  heading: z.string().min(1).max(120),
+  contentType: z.enum(["prose", "bullets", "checklist", "table", "code_outline"]),
+  isPlaceholder: z.boolean(),
+  body: z.string().max(900).nullable(),
+  items: z.array(z.string().max(240)).max(12),
+  rows: z
+    .array(
+      z.object({
+        col1: z.string().max(120),
+        col2: z.string().max(200),
+        col3: z.string().max(140).nullable(),
+      })
+    )
+    .max(12),
+});
+
+export const sampleOutputResponseSchema = z.object({
+  kind: z.enum(["website", "document"]),
+  title: z.string().min(1).max(120),
+  brandName: z.string().min(1).max(80),
+  summary: z.string().min(1).max(320),
+  stylePreset: z.enum(SAMPLE_STYLE_PRESETS),
+  assumptionsMade: z.array(z.string().min(1).max(200)).max(10),
+  websitePages: z.array(sampleWebsitePageSchema).max(6),
+  documentSections: z.array(sampleDocumentSectionSchema).max(10),
+});
+
+export type SampleOutputResponse = z.infer<typeof sampleOutputResponseSchema>;
+
+export const SAMPLE_OUTPUT_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    kind: {
+      type: "string",
+      enum: ["website", "document"],
+      description:
+        "Use 'website' for websites/landing pages/storefronts/web UIs; otherwise 'document' for non-website deliverables.",
+    },
+    title: { type: "string" },
+    brandName: {
+      type: "string",
+      description:
+        "Use the exact client/business name from the request if stated; otherwise '[Client Brand Name]'.",
+    },
+    summary: { type: "string" },
+    stylePreset: {
+      type: "string",
+      enum: [...SAMPLE_STYLE_PRESETS],
+    },
+    assumptionsMade: {
+      type: "array",
+      description:
+        "Concise list of every illustrative placeholder choice made where the brief was unclear or missing.",
+      items: { type: "string" },
+    },
+    websitePages: {
+      type: "array",
+      description:
+        "Populate up to 5 pages when kind='website' (empty array when kind='document'). Include realistic sample copy/cards grounded in the client request, marking invented details isPlaceholder=true.",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          route: { type: "string" },
+          sections: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                type: { type: "string", enum: [...PREVIEW_SECTION_TYPES] },
+                heading: { type: "string" },
+                subheading: { type: ["string", "null"] },
+                body: { type: ["string", "null"] },
+                ctaLabel: { type: ["string", "null"] },
+                isPlaceholder: { type: "boolean" },
+                cards: {
+                  type: "array",
+                  items: {
+                    type: "object",
+                    properties: {
+                      title: { type: "string" },
+                      subtitle: { type: ["string", "null"] },
+                      meta: { type: ["string", "null"] },
+                      description: { type: ["string", "null"] },
+                      isPlaceholder: { type: "boolean" },
+                    },
+                    required: [
+                      "title",
+                      "subtitle",
+                      "meta",
+                      "description",
+                      "isPlaceholder",
+                    ],
+                  },
+                },
+              },
+              required: [
+                "id",
+                "type",
+                "heading",
+                "subheading",
+                "body",
+                "ctaLabel",
+                "isPlaceholder",
+                "cards",
+              ],
+            },
+          },
+        },
+        required: ["id", "name", "route", "sections"],
+      },
+    },
+    documentSections: {
+      type: "array",
+      description:
+        "Populate when kind='document' (empty array when kind='website'). Provide a concrete sample deliverable outline/copy/table/spec.",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          heading: { type: "string" },
+          contentType: {
+            type: "string",
+            enum: ["prose", "bullets", "checklist", "table", "code_outline"],
+          },
+          isPlaceholder: { type: "boolean" },
+          body: { type: ["string", "null"] },
+          items: { type: "array", items: { type: "string" } },
+          rows: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                col1: { type: "string" },
+                col2: { type: "string" },
+                col3: { type: ["string", "null"] },
+              },
+              required: ["col1", "col2", "col3"],
+            },
+          },
+        },
+        required: [
+          "id",
+          "heading",
+          "contentType",
+          "isPlaceholder",
+          "body",
+          "items",
+          "rows",
+        ],
+      },
+    },
+  },
+  required: [
+    "kind",
+    "title",
+    "brandName",
+    "summary",
+    "stylePreset",
+    "assumptionsMade",
+    "websitePages",
+    "documentSections",
+  ],
 };

@@ -9,6 +9,7 @@ import {
   LayoutTemplate,
   MessageSquarePlus,
   RotateCcw,
+  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -47,6 +48,7 @@ import type {
   Contradiction,
   DraftLayoutPreview,
   PendingReplyBatch,
+  SampleOutput,
   SourceDocument,
 } from "@/lib/types";
 import { BriefTab } from "./BriefTab";
@@ -59,15 +61,23 @@ import { PrivacyNotice } from "./PrivacyNotice";
 import { QuestionsTab } from "./QuestionsTab";
 import { ReplyModal } from "./ReplyModal";
 import { RequestIntake } from "./RequestIntake";
+import { SampleOutputTab } from "./SampleOutputTab";
 import { SourcePane, type SourceHighlight } from "./SourcePane";
 
-type ActiveTab = "items" | "brief" | "questions" | "preview" | "conflicts";
+type ActiveTab =
+  | "items"
+  | "brief"
+  | "questions"
+  | "preview"
+  | "sample"
+  | "conflicts";
 
 const TABS: { id: ActiveTab; label: string; icon: typeof ClipboardList }[] = [
   { id: "items", label: "Review items", icon: ClipboardList },
   { id: "brief", label: "Brief & checklist", icon: FileCheck2 },
   { id: "questions", label: "Client questions", icon: HelpCircle },
-  { id: "preview", label: "Preview", icon: LayoutTemplate },
+  { id: "preview", label: "Wireframe", icon: LayoutTemplate },
+  { id: "sample", label: "Sample output", icon: Sparkles },
   { id: "conflicts", label: "Conflicts", icon: GitCompareArrows },
 ];
 
@@ -87,6 +97,8 @@ export function BriefReadyApp() {
   const [replyError, setReplyError] = useState<string | null>(null);
   const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [isGeneratingSample, setIsGeneratingSample] = useState(false);
+  const [sampleError, setSampleError] = useState<string | null>(null);
   const lastAutoPreviewFpRef = useRef<string | null>(null);
   const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>(
     {}
@@ -116,6 +128,7 @@ export function BriefReadyApp() {
           saved.preview ?? null,
           enforced.items
         ),
+        sampleOutput: saved.sampleOutput ?? null,
       });
       setActiveSourceId(saved.sources[0]?.id ?? "request");
     }
@@ -212,6 +225,61 @@ export function BriefReadyApp() {
     }
   }, [session, updateSession]);
 
+  const runGenerateSample = useCallback(async () => {
+    if (!session) return;
+    const fp = computeBriefFingerprint(
+      session.items,
+      session.brief,
+      session.inputAssessment.isWebsiteProject
+    );
+    setIsGeneratingSample(true);
+    setSampleError(null);
+
+    try {
+      const response = await fetch("/api/sample-output", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isWebsiteProject: session.inputAssessment.isWebsiteProject,
+          briefFingerprint: fp,
+          sources: session.sources,
+          items: session.items.map((item) => ({
+            id: item.id,
+            category: item.category,
+            title: item.title,
+            value: item.value,
+            status: item.status,
+            quote: item.quote,
+            sourceLabel: item.sourceLabel,
+            manuallyEdited: item.manuallyEdited,
+          })),
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        sampleOutput?: SampleOutput;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.sampleOutput) {
+        setSampleError(
+          payload?.error ??
+            "Could not generate the sample output. Please try again."
+        );
+        return;
+      }
+
+      updateSession((prev) => ({
+        ...prev,
+        sampleOutput: payload.sampleOutput!,
+      }));
+    } catch {
+      setSampleError("Network error while generating the sample output.");
+    } finally {
+      setIsGeneratingSample(false);
+    }
+  }, [session, updateSession]);
+
   useEffect(() => {
     if (!session || activeTab !== "preview" || isGeneratingPreview) return;
     const needsGeneration =
@@ -263,6 +331,7 @@ export function BriefReadyApp() {
       setActiveSourceId(payload.session.sources[0]?.id ?? "request");
       setActiveHighlight(null);
       setPreviewError(null);
+      setSampleError(null);
       setActiveTab("items");
     } catch {
       setAnalyzeError(
@@ -503,6 +572,7 @@ export function BriefReadyApp() {
     setAnalyzeError(null);
     setReplyError(null);
     setPreviewError(null);
+    setSampleError(null);
     setLastSubmittedText("");
     setActiveHighlight(null);
     setActiveTab("items");
@@ -941,6 +1011,25 @@ export function BriefReadyApp() {
                             applySectionRestore(prev, pageId, sectionId)
                           )
                         }
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    aria-labelledby="tab-sample"
+                    hidden={activeTab !== "sample"}
+                  >
+                    <div className="pt-4">
+                      <SampleOutputTab
+                        sampleOutput={session.sampleOutput}
+                        currentFingerprint={currentFingerprint}
+                        isWebsiteProject={
+                          session.inputAssessment.isWebsiteProject
+                        }
+                        isLoading={isGeneratingSample}
+                        error={sampleError}
+                        onGenerate={() => void runGenerateSample()}
                       />
                     </div>
                   </div>

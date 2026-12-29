@@ -27,6 +27,7 @@ export function loadSession(): BriefSession | null {
       contradictions: Array.isArray(parsed.contradictions)
         ? parsed.contradictions
         : [],
+      sampleOutput: parsed.sampleOutput ?? null,
     };
   } catch {
     return null;

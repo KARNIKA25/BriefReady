@@ -149,6 +149,7 @@ export async function POST(request: Request) {
       pendingChanges: [],
       preview: null,
       contradictions: enforced.contradictions,
+      sampleOutput: null,
     };
 
     return NextResponse.json({ session });

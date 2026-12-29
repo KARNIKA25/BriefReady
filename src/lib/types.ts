@@ -305,6 +305,67 @@ export interface BriefSession {
   pendingChanges: PendingReplyBatch[];
   preview: DraftLayoutPreview | null;
   contradictions: Contradiction[];
+  sampleOutput: SampleOutput | null;
+}
+
+// --- Sample deliverable output (safe structured JSON rendered via React) ---
+
+export const SAMPLE_STYLE_PRESETS = [
+  "editorial_warm",
+  "artisan_earthy",
+  "modern_minimal",
+  "crisp_studio",
+] as const;
+
+export type SampleStylePreset = (typeof SAMPLE_STYLE_PRESETS)[number];
+
+export interface SampleCardItem {
+  title: string;
+  subtitle: string | null;
+  meta: string | null;
+  description: string | null;
+  isPlaceholder: boolean;
+}
+
+export interface SampleWebsiteSection {
+  id: string;
+  type: PreviewSectionType;
+  heading: string;
+  subheading: string | null;
+  body: string | null;
+  ctaLabel: string | null;
+  isPlaceholder: boolean;
+  cards: SampleCardItem[];
+}
+
+export interface SampleWebsitePage {
+  id: string;
+  name: string;
+  route: string;
+  sections: SampleWebsiteSection[];
+}
+
+export interface SampleDocumentSection {
+  id: string;
+  heading: string;
+  contentType: "prose" | "bullets" | "checklist" | "table" | "code_outline";
+  isPlaceholder: boolean;
+  body: string | null;
+  items: string[];
+  rows: { col1: string; col2: string; col3: string | null }[];
+}
+
+export interface SampleOutput {
+  kind: "website" | "document";
+  title: string;
+  brandName: string;
+  summary: string;
+  stylePreset: SampleStylePreset;
+  assumptionsMade: string[];
+  websitePages: SampleWebsitePage[];
+  documentSections: SampleDocumentSection[];
+  generatedAt: string;
+  briefFingerprint: string;
 }
 
 export const INPUT_LIMITS = {

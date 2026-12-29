@@ -82,6 +82,7 @@ function makeSession(
     pendingChanges: [],
     preview: null,
     contradictions,
+    sampleOutput: null,
   };
 }
 

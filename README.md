@@ -18,6 +18,7 @@ No accounts, database, or third-party integrations are used apart from the serve
   - Missing content uses grey **"To be confirmed"** placeholders (no invented names, prices, copy, colours, or branding).
   - Includes **Desktop** and **Mobile** (`~375px`) container-aware views and refreshes when the brief changes.
   - Explains clearly why no preview is shown for non-website requests or sparse inputs.
+- **Sample output (`/api/sample-output`, `src/components/SampleOutputTab.tsx`)**: Generates a concrete, interactive sample of what the client requested — separate from the strict zero-invention wireframe tab. For website requests it renders a navigable multi-page website mockup (with interactive category filters, FAQ accordions, demo form submission, Desktop/Mobile views, and preset editorial styles); for non-website requests it renders a structured sample deliverable with Copy-as-Markdown. All illustrative placeholders are explicitly badged **"Illustrative placeholder"** and listed under assumptions used. Zero raw HTML from the model is executed.
 - **Contradiction detection (`src/lib/contradictions.ts`, `ConflictsTab.tsx`)**: Detects conflicts both inside the original request and between earlier sources and later replies. Shows both quotes side by side with click-to-highlight, automatically marks linked items **Unclear**, adds a **Blocking** client question, and lets the user decide which statement is correct (never promoting an unverified quote to **Confirmed**).
 
 ---
@@ -42,7 +43,7 @@ Set your API key in `.env.local` (server-side only — never use a `NEXT_PUBLIC_
 ```env
 GEMINI_API_KEY=your_gemini_api_key_here
 # Optional: override the default model
-# GEMINI_MODEL=gemini-helium
+# GEMINI_MODEL=gemini-3.5-flash-lite
 ```
 
 ### Run locally
@@ -139,7 +140,7 @@ src/
 ### AI Model & External Service
 
 - **Google Gemini API** (external service, server-side only) via the official `@google/genai` SDK (`Interactions API`, `store: false`, `response_format.mime_type: "application/json"`).
-- Default model: **`gemini-helium`** (configurable via `GEMINI_MODEL`).
+- Default model: **`gemini-3.5-flash-lite`** (configurable via `GEMINI_MODEL`; chosen for fast structured JSON latency after live testing against `gemini-helium`).
 - No other external APIs, analytics, authentication providers, or databases are used.
 
 ### Libraries
