@@ -53,11 +53,6 @@ export type AnalyzeResponse = z.infer<typeof analyzeResponseSchema>;
 export type RawExtractedItem = z.infer<typeof rawExtractedItemSchema>;
 export type RawClientQuestion = z.infer<typeof rawClientQuestionSchema>;
 
-/**
- * Gemini-compatible JSON Schema (subset supported by response_format.schema).
- * Note: minLength/maxLength/maxItems hints that Gemini ignores or rejects are
- * enforced by Zod after parsing instead of here.
- */
 export const ANALYZE_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
   type: "object",
   properties: {
@@ -164,4 +159,174 @@ export const ANALYZE_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
     },
   },
   required: ["inputAssessment", "projectOverview", "items", "questions"],
+};
+
+// --- Step 3: Client reply loop schemas ---
+
+export const sourceDocumentInputSchema = z.object({
+  id: z.string().min(1).max(64),
+  label: z.string().min(1).max(120),
+  kind: z.enum(["request", "reply"]),
+  text: z.string().min(1).max(INPUT_LIMITS.MAX_CHARS),
+  createdAt: z.string().min(1).max(64),
+});
+
+export const briefItemContextSchema = z.object({
+  id: z.string().min(1).max(64),
+  category: z.enum(BRIEF_CATEGORIES),
+  title: z.string().min(1).max(200),
+  value: z.string().min(1).max(1000),
+  status: z.enum(ITEM_STATUSES),
+  quote: z.string().max(1200).nullable(),
+  sourceLabel: z.string().max(120).nullable(),
+  manuallyEdited: z.boolean(),
+});
+
+export const clientQuestionContextSchema = z.object({
+  id: z.string().min(1).max(64),
+  question: z.string().min(1).max(500),
+  priority: z.enum(QUESTION_PRIORITIES),
+  resolved: z.boolean(),
+});
+
+export const replyInputSchema = z.object({
+  replyText: z
+    .string()
+    .trim()
+    .min(
+      INPUT_LIMITS.REPLY_MIN_CHARS,
+      `Please paste at least ${INPUT_LIMITS.REPLY_MIN_CHARS} characters of the client's reply.`
+    )
+    .max(
+      INPUT_LIMITS.MAX_CHARS,
+      `Client reply is too long (maximum ${INPUT_LIMITS.MAX_CHARS.toLocaleString()} characters).`
+    ),
+  sources: z.array(sourceDocumentInputSchema).min(1).max(20),
+  items: z.array(briefItemContextSchema).max(100),
+  questions: z.array(clientQuestionContextSchema).max(50),
+});
+
+export const rawReplyItemChangeSchema = z.object({
+  kind: z.enum(["update", "add"]),
+  targetItemId: z.string().max(64).nullable(),
+  category: z.enum(BRIEF_CATEGORIES),
+  title: z.string().min(1).max(160),
+  value: z.string().min(1).max(600),
+  status: z.enum(ITEM_STATUSES),
+  quote: z.string().max(1000).nullable(),
+  note: z.string().max(400).nullable(),
+  reason: z.string().min(1).max(300),
+});
+
+export const rawReplyQuestionChangeSchema = z.object({
+  kind: z.enum(["add", "resolve"]),
+  targetQuestionId: z.string().max(64).nullable(),
+  question: z.string().max(400).nullable(),
+  priority: z.enum(QUESTION_PRIORITIES).nullable(),
+  reason: z.string().min(1).max(240),
+  relatedItemIds: z.array(z.string().min(1).max(64)).max(12),
+  quote: z.string().max(1000).nullable(),
+});
+
+export const replyResponseSchema = z.object({
+  summary: z.string().min(1).max(400),
+  itemChanges: z.array(rawReplyItemChangeSchema).max(30),
+  questionChanges: z.array(rawReplyQuestionChangeSchema).max(15),
+});
+
+export type ReplyResponse = z.infer<typeof replyResponseSchema>;
+
+export const REPLY_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    summary: {
+      type: "string",
+      description:
+        "One short neutral sentence summarizing what the new client reply settles or leaves open.",
+    },
+    itemChanges: {
+      type: "array",
+      description:
+        "Only items updated or newly introduced by the NEW client reply.",
+      items: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["update", "add"] },
+          targetItemId: {
+            type: ["string", "null"],
+            description:
+              "ID of the existing item to update when kind='update'; null when kind='add'.",
+          },
+          category: { type: "string", enum: [...BRIEF_CATEGORIES] },
+          title: { type: "string" },
+          value: { type: "string" },
+          status: { type: "string", enum: [...ITEM_STATUSES] },
+          quote: {
+            type: ["string", "null"],
+            description:
+              "EXACT verbatim contiguous quote copied character-for-character from <new_client_reply_data>. Required for confirmed/unclear; null for missing.",
+          },
+          note: { type: ["string", "null"] },
+          reason: {
+            type: "string",
+            description: "One-line explanation of what changed based on the reply.",
+          },
+        },
+        required: [
+          "kind",
+          "targetItemId",
+          "category",
+          "title",
+          "value",
+          "status",
+          "quote",
+          "note",
+          "reason",
+        ],
+      },
+    },
+    questionChanges: {
+      type: "array",
+      description:
+        "Questions answered by the new reply (kind='resolve') or new follow-up questions raised by the reply (kind='add').",
+      items: {
+        type: "object",
+        properties: {
+          kind: { type: "string", enum: ["add", "resolve"] },
+          targetQuestionId: {
+            type: ["string", "null"],
+            description: "Existing question id for kind='resolve', else null.",
+          },
+          question: {
+            type: ["string", "null"],
+            description: "Question text when kind='add', else null.",
+          },
+          priority: {
+            type: ["string", "null"],
+            enum: ["blocking", "non_blocking", null],
+          },
+          reason: { type: "string" },
+          relatedItemIds: {
+            type: "array",
+            items: { type: "string" },
+          },
+          quote: {
+            type: ["string", "null"],
+            description:
+              "Exact quote from <new_client_reply_data> that answers the question (for resolve) or raises it (optional for add).",
+          },
+        },
+        required: [
+          "kind",
+          "targetQuestionId",
+          "question",
+          "priority",
+          "reason",
+          "relatedItemIds",
+          "quote",
+        ],
+      },
+    },
+  },
+  required: ["summary", "itemChanges", "questionChanges"],
 };

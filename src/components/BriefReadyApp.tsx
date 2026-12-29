@@ -5,6 +5,7 @@ import {
   ClipboardList,
   FileCheck2,
   HelpCircle,
+  MessageSquarePlus,
   RotateCcw,
   Trash2,
 } from "lucide-react";
@@ -14,19 +15,30 @@ import {
   verifyItemAgainstSources,
   verifyItemsAgainstSources,
 } from "@/lib/quote-verifier";
+import {
+  acceptAllSafeChanges,
+  applyItemChangeDecision,
+  applyQuestionChangeDecision,
+  rejectAllPendingChanges,
+} from "@/lib/reply-merge";
 import { clearSession, loadSession, saveSession } from "@/lib/storage";
 import type {
   BriefCategory,
   BriefItem,
   BriefSectionKey,
   BriefSession,
+  ChangeDecision,
   ClientQuestion,
+  PendingReplyBatch,
+  SourceDocument,
 } from "@/lib/types";
 import { BriefTab } from "./BriefTab";
 import { ClearDataDialog } from "./ClearDataDialog";
 import { ItemsTab } from "./ItemsTab";
+import { PendingChangesPanel } from "./PendingChangesPanel";
 import { PrivacyNotice } from "./PrivacyNotice";
 import { QuestionsTab } from "./QuestionsTab";
+import { ReplyModal } from "./ReplyModal";
 import { RequestIntake } from "./RequestIntake";
 import { SourcePane, type SourceHighlight } from "./SourcePane";
 
@@ -49,6 +61,9 @@ export function BriefReadyApp() {
   const [activeHighlight, setActiveHighlight] =
     useState<SourceHighlight | null>(null);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const [replyModalOpen, setReplyModalOpen] = useState(false);
+  const [isCheckingReply, setIsCheckingReply] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
   const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>(
     {}
   );
@@ -64,6 +79,7 @@ export function BriefReadyApp() {
         ...saved,
         items: reVerifiedItems,
         brief: syncBriefSectionsPreservingManual(saved.brief, reVerifiedItems),
+        pendingChanges: saved.pendingChanges ?? [],
       });
       setActiveSourceId(saved.sources[0]?.id ?? "request");
     }
@@ -117,6 +133,68 @@ export function BriefReadyApp() {
       );
     } finally {
       setIsAnalyzing(false);
+    }
+  }
+
+  async function runReplySubmit(replyText: string) {
+    if (!session) return;
+    setIsCheckingReply(true);
+    setReplyError(null);
+
+    try {
+      const response = await fetch("/api/reply", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          replyText,
+          sources: session.sources,
+          items: session.items.map((item) => ({
+            id: item.id,
+            category: item.category,
+            title: item.title,
+            value: item.value,
+            status: item.status,
+            quote: item.quote,
+            sourceLabel: item.sourceLabel,
+            manuallyEdited: item.manuallyEdited,
+          })),
+          questions: session.questions.map((q) => ({
+            id: q.id,
+            question: q.question,
+            priority: q.priority,
+            resolved: q.resolved,
+          })),
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        source?: SourceDocument;
+        batch?: PendingReplyBatch;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.source || !payload.batch) {
+        setReplyError(
+          payload?.error ??
+            "Could not process the client reply. Please try again."
+        );
+        return;
+      }
+
+      const { source, batch } = payload;
+      updateSession((prev) => ({
+        ...prev,
+        sources: [...prev.sources, source],
+        pendingChanges: [batch, ...prev.pendingChanges],
+      }));
+      setActiveSourceId(source.id);
+      setReplyModalOpen(false);
+    } catch {
+      setReplyError(
+        "Network error while contacting the server. Please try again."
+      );
+    } finally {
+      setIsCheckingReply(false);
     }
   }
 
@@ -281,6 +359,7 @@ export function BriefReadyApp() {
     clearSession();
     setSession(null);
     setAnalyzeError(null);
+    setReplyError(null);
     setLastSubmittedText("");
     setActiveHighlight(null);
     setActiveTab("items");
@@ -310,6 +389,9 @@ export function BriefReadyApp() {
     ? session.items.filter((i) => i.quoteVerification.status === "failed")
         .length
     : 0;
+  const nextReplyNumber = session
+    ? session.sources.filter((s) => s.kind === "reply").length + 1
+    : 1;
 
   return (
     <div className="flex min-h-[100dvh] flex-col">
@@ -354,16 +436,29 @@ export function BriefReadyApp() {
             </div>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {session && (
-              <button
-                type="button"
-                onClick={() => setClearDialogOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
-              >
-                <RotateCcw aria-hidden="true" className="size-3.5" />
-                <span>New request</span>
-              </button>
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setReplyError(null);
+                    setReplyModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
+                >
+                  <MessageSquarePlus aria-hidden="true" className="size-3.5" />
+                  <span>Paste client reply</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setClearDialogOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+                >
+                  <RotateCcw aria-hidden="true" className="size-3.5" />
+                  <span>New request</span>
+                </button>
+              </>
             )}
             <button
               type="button"
@@ -432,117 +527,172 @@ export function BriefReadyApp() {
                 onSelectSource={setActiveSourceId}
                 highlight={activeHighlight}
                 onClearHighlight={() => setActiveHighlight(null)}
+                onAddReply={() => {
+                  setReplyError(null);
+                  setReplyModalOpen(true);
+                }}
               />
 
-              <section aria-label="Brief workspace" className="min-w-0">
-                <div
-                  role="tablist"
-                  aria-label="Brief review sections"
-                  className="tablist-scroll gap-1 border-b border-[var(--border-default)]"
-                >
-                  {TABS.map((tab, idx) => {
-                    const selected = activeTab === tab.id;
-                    const Icon = tab.icon;
-                    const badgeCount =
-                      tab.id === "items"
-                        ? session.items.length
-                        : tab.id === "questions"
-                        ? session.questions.filter((q) => !q.resolved).length
-                        : null;
+              <section
+                aria-label="Brief workspace"
+                className="flex min-w-0 flex-col gap-4"
+              >
+                {session.pendingChanges.length > 0 && (
+                  <PendingChangesPanel
+                    batches={session.pendingChanges}
+                    onItemDecision={(
+                      batchId: string,
+                      changeId: string,
+                      decision: Exclude<ChangeDecision, "pending">
+                    ) =>
+                      updateSession((prev) =>
+                        applyItemChangeDecision(prev, batchId, changeId, decision)
+                      )
+                    }
+                    onQuestionDecision={(
+                      batchId: string,
+                      qChangeId: string,
+                      decision: Exclude<ChangeDecision, "pending">
+                    ) =>
+                      updateSession((prev) =>
+                        applyQuestionChangeDecision(
+                          prev,
+                          batchId,
+                          qChangeId,
+                          decision
+                        )
+                      )
+                    }
+                    onAcceptAllSafe={(batchId) =>
+                      updateSession((prev) => acceptAllSafeChanges(prev, batchId))
+                    }
+                    onRejectAllPending={(batchId) =>
+                      updateSession((prev) =>
+                        rejectAllPendingChanges(prev, batchId)
+                      )
+                    }
+                    onDismissBatch={(batchId) =>
+                      updateSession((prev) => ({
+                        ...prev,
+                        pendingChanges: prev.pendingChanges.filter(
+                          (b) => b.id !== batchId
+                        ),
+                      }))
+                    }
+                    onHighlight={handleHighlight}
+                  />
+                )}
 
-                    return (
-                      <button
-                        key={tab.id}
-                        ref={(el) => {
-                          tabRefs.current[tab.id] = el;
-                        }}
-                        type="button"
-                        role="tab"
-                        id={`tab-${tab.id}`}
-                        aria-selected={selected}
-                        tabIndex={selected ? 0 : -1}
-                        onClick={() => {
-                          setActiveTab(tab.id);
-                          tabRefs.current[tab.id]?.scrollIntoView({
-                            block: "nearest",
-                            inline: "nearest",
+                <div>
+                  <div
+                    role="tablist"
+                    aria-label="Brief review sections"
+                    className="tablist-scroll gap-1 border-b border-[var(--border-default)]"
+                  >
+                    {TABS.map((tab, idx) => {
+                      const selected = activeTab === tab.id;
+                      const Icon = tab.icon;
+                      const badgeCount =
+                        tab.id === "items"
+                          ? session.items.length
+                          : tab.id === "questions"
+                          ? session.questions.filter((q) => !q.resolved).length
+                          : null;
+
+                      return (
+                        <button
+                          key={tab.id}
+                          ref={(el) => {
+                            tabRefs.current[tab.id] = el;
+                          }}
+                          type="button"
+                          role="tab"
+                          id={`tab-${tab.id}`}
+                          aria-selected={selected}
+                          tabIndex={selected ? 0 : -1}
+                          onClick={() => {
+                            setActiveTab(tab.id);
+                            tabRefs.current[tab.id]?.scrollIntoView({
+                              block: "nearest",
+                              inline: "nearest",
+                            });
+                          }}
+                          onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                          className={`tab-button inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                            selected
+                              ? "text-[var(--accent)]"
+                              : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                          }`}
+                        >
+                          <Icon aria-hidden="true" className="size-4 shrink-0" />
+                          <span>{tab.label}</span>
+                          {badgeCount !== null && (
+                            <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-xs tabular-nums text-[var(--ink-secondary)]">
+                              {badgeCount}
+                            </span>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    aria-labelledby="tab-items"
+                    hidden={activeTab !== "items"}
+                  >
+                    <div className="pt-4">
+                      <ItemsTab
+                        items={session.items}
+                        sources={session.sources}
+                        activeHighlight={activeHighlight}
+                        onHighlight={handleHighlight}
+                        onUpdateItem={handleUpdateItem}
+                        onAddItem={handleAddItem}
+                        onDeleteItem={handleDeleteItem}
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    aria-labelledby="tab-brief"
+                    hidden={activeTab !== "brief"}
+                  >
+                    <div className="pt-4">
+                      <BriefTab
+                        brief={session.brief}
+                        items={session.items}
+                        onUpdateSection={handleUpdateBriefSection}
+                        onResetSection={handleResetBriefSection}
+                        onToggleChecklist={(id) => {
+                          const target = session.items.find((i) => i.id === id);
+                          if (!target) return;
+                          handleUpdateItem(id, {
+                            checklistDone: !target.checklistDone,
                           });
                         }}
-                        onKeyDown={(e) => handleTabKeyDown(e, idx)}
-                        className={`tab-button inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium transition-colors ${
-                          selected
-                            ? "text-[var(--accent)]"
-                            : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
-                        }`}
-                      >
-                        <Icon aria-hidden="true" className="size-4 shrink-0" />
-                        <span>{tab.label}</span>
-                        {badgeCount !== null && (
-                          <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-xs tabular-nums text-[var(--ink-secondary)]">
-                            {badgeCount}
-                          </span>
-                        )}
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div
-                  role="tabpanel"
-                  aria-labelledby="tab-items"
-                  hidden={activeTab !== "items"}
-                >
-                  <div className="pt-4">
-                    <ItemsTab
-                      items={session.items}
-                      sources={session.sources}
-                      activeHighlight={activeHighlight}
-                      onHighlight={handleHighlight}
-                      onUpdateItem={handleUpdateItem}
-                      onAddItem={handleAddItem}
-                      onDeleteItem={handleDeleteItem}
-                    />
+                        onAddDeliverable={() => {
+                          handleAddItem("deliverables");
+                          setActiveTab("items");
+                        }}
+                      />
+                    </div>
                   </div>
-                </div>
 
-                <div
-                  role="tabpanel"
-                  aria-labelledby="tab-brief"
-                  hidden={activeTab !== "brief"}
-                >
-                  <div className="pt-4">
-                    <BriefTab
-                      brief={session.brief}
-                      items={session.items}
-                      onUpdateSection={handleUpdateBriefSection}
-                      onResetSection={handleResetBriefSection}
-                      onToggleChecklist={(id) => {
-                        const target = session.items.find((i) => i.id === id);
-                        if (!target) return;
-                        handleUpdateItem(id, {
-                          checklistDone: !target.checklistDone,
-                        });
-                      }}
-                      onAddDeliverable={() => {
-                        handleAddItem("deliverables");
-                        setActiveTab("items");
-                      }}
-                    />
-                  </div>
-                </div>
-
-                <div
-                  role="tabpanel"
-                  aria-labelledby="tab-questions"
-                  hidden={activeTab !== "questions"}
-                >
-                  <div className="pt-4">
-                    <QuestionsTab
-                      questions={session.questions}
-                      onUpdateQuestion={handleUpdateQuestion}
-                      onAddQuestion={handleAddQuestion}
-                      onDeleteQuestion={handleDeleteQuestion}
-                    />
+                  <div
+                    role="tabpanel"
+                    aria-labelledby="tab-questions"
+                    hidden={activeTab !== "questions"}
+                  >
+                    <div className="pt-4">
+                      <QuestionsTab
+                        questions={session.questions}
+                        onUpdateQuestion={handleUpdateQuestion}
+                        onAddQuestion={handleAddQuestion}
+                        onDeleteQuestion={handleDeleteQuestion}
+                      />
+                    </div>
                   </div>
                 </div>
               </section>
@@ -550,6 +700,15 @@ export function BriefReadyApp() {
           </div>
         )}
       </main>
+
+      <ReplyModal
+        open={replyModalOpen}
+        nextReplyNumber={nextReplyNumber}
+        isSubmitting={isCheckingReply}
+        error={replyError}
+        onClose={() => setReplyModalOpen(false)}
+        onSubmit={runReplySubmit}
+      />
 
       <ClearDataDialog
         open={clearDialogOpen}

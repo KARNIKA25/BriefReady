@@ -133,6 +133,57 @@ export interface InputAssessment {
   message: string;
 }
 
+export type ChangeDecision = "pending" | "accepted" | "rejected";
+
+export interface ProposedItemSnapshot {
+  category: BriefCategory;
+  title: string;
+  value: string;
+  status: ItemStatus;
+  quote: string | null;
+  sourceId: string | null;
+  sourceLabel: string | null;
+  note: string | null;
+  quoteVerification: QuoteVerification;
+}
+
+export interface ProposedItemChange {
+  id: string;
+  kind: "update" | "add";
+  targetItemId: string | null;
+  before: ProposedItemSnapshot | null;
+  after: ProposedItemSnapshot;
+  reason: string;
+  isManualTarget: boolean;
+  decision: ChangeDecision;
+}
+
+export interface ProposedQuestionChange {
+  id: string;
+  kind: "add" | "resolve";
+  targetQuestionId: string | null;
+  question: string | null;
+  priority: QuestionPriority | null;
+  reason: string;
+  relatedItemIds: string[];
+  sourceId: string;
+  sourceLabel: string;
+  quote: string | null;
+  quoteVerification: QuoteVerification;
+  isManualTarget: boolean;
+  decision: ChangeDecision;
+}
+
+export interface PendingReplyBatch {
+  id: string;
+  sourceId: string;
+  sourceLabel: string;
+  createdAt: string;
+  summary: string;
+  itemChanges: ProposedItemChange[];
+  questionChanges: ProposedQuestionChange[];
+}
+
 export interface BriefSession {
   version: 1;
   createdAt: string;
@@ -143,9 +194,11 @@ export interface BriefSession {
   items: BriefItem[];
   questions: ClientQuestion[];
   brief: BriefDraft;
+  pendingChanges: PendingReplyBatch[];
 }
 
 export const INPUT_LIMITS = {
   MIN_CHARS: 20,
+  REPLY_MIN_CHARS: 10,
   MAX_CHARS: 20000,
 } as const;

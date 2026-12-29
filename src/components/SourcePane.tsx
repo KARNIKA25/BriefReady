@@ -1,6 +1,6 @@
 "use client";
 
-import { FileText, X } from "lucide-react";
+import { FileText, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { SourceDocument } from "@/lib/types";
 
@@ -17,6 +17,7 @@ interface SourcePaneProps {
   onSelectSource: (sourceId: string) => void;
   highlight: SourceHighlight | null;
   onClearHighlight: () => void;
+  onAddReply?: () => void;
 }
 
 export function SourcePane({
@@ -25,6 +26,7 @@ export function SourcePane({
   onSelectSource,
   highlight,
   onClearHighlight,
+  onAddReply,
 }: SourcePaneProps) {
   const asideRef = useRef<HTMLElement>(null);
   const markRef = useRef<HTMLElement>(null);
@@ -70,10 +72,20 @@ export function SourcePane({
           <h2 className="m-0 text-sm font-semibold text-[var(--ink-primary)]">
             Source text
           </h2>
+          <span className="text-xs text-[var(--ink-muted)]">
+            ({sources.length})
+          </span>
         </div>
-        <span className="text-xs text-[var(--ink-muted)]">
-          {sources.length === 1 ? "1 source" : `${sources.length} sources`}
-        </span>
+        {onAddReply && (
+          <button
+            type="button"
+            onClick={onAddReply}
+            className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] hover:opacity-90"
+          >
+            <MessageSquarePlus aria-hidden="true" className="size-3.5" />
+            <span>Add client reply</span>
+          </button>
+        )}
       </div>
 
       {sources.length > 1 && (

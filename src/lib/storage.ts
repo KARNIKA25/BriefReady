@@ -18,7 +18,12 @@ export function loadSession(): BriefSession | null {
     ) {
       return null;
     }
-    return parsed as BriefSession;
+    return {
+      ...(parsed as BriefSession),
+      pendingChanges: Array.isArray(parsed.pendingChanges)
+        ? parsed.pendingChanges
+        : [],
+    };
   } catch {
     return null;
   }
