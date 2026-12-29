@@ -184,6 +184,87 @@ export interface PendingReplyBatch {
   questionChanges: ProposedQuestionChange[];
 }
 
+// --- Step 4: Draft layout preview types ---
+
+export const PREVIEW_SECTION_TYPES = [
+  "header",
+  "hero",
+  "features",
+  "gallery",
+  "product_grid",
+  "pricing",
+  "testimonials",
+  "content_block",
+  "faq",
+  "cta",
+  "form",
+  "map_location",
+  "booking",
+  "footer",
+] as const;
+
+export type PreviewSectionType = (typeof PREVIEW_SECTION_TYPES)[number];
+
+export const PREVIEW_SECTION_LABELS: Record<PreviewSectionType, string> = {
+  header: "Header & navigation",
+  hero: "Hero",
+  features: "Features / services",
+  gallery: "Image gallery",
+  product_grid: "Product grid",
+  pricing: "Pricing",
+  testimonials: "Testimonials",
+  content_block: "Content block",
+  faq: "FAQ",
+  cta: "Call to action",
+  form: "Form",
+  map_location: "Location & hours",
+  booking: "Booking inquiry",
+  footer: "Footer",
+};
+
+export const PREVIEW_SECTION_STATUSES = [
+  "confirmed",
+  "suggested",
+  "unclear",
+] as const;
+export type PreviewSectionStatus = (typeof PREVIEW_SECTION_STATUSES)[number];
+
+export interface PreviewField {
+  label: string;
+  isConfirmed: boolean;
+  confirmedText: string | null;
+}
+
+export interface PreviewSection {
+  id: string;
+  type: PreviewSectionType;
+  label: string;
+  status: PreviewSectionStatus;
+  quote: string | null;
+  sourceId: string | null;
+  sourceLabel: string | null;
+  quoteVerification: QuoteVerification;
+  relatedItemIds: string[];
+  fields: PreviewField[];
+  userDecision: "none" | "kept" | "removed";
+  questionId: string | null;
+}
+
+export interface PreviewPage {
+  id: string;
+  name: string;
+  route: string;
+  sections: PreviewSection[];
+}
+
+export interface DraftLayoutPreview {
+  canPreview: boolean;
+  reasonIfNoPreview: string | null;
+  pages: PreviewPage[];
+  generatedAt: string;
+  briefFingerprint: string;
+}
+
 export interface BriefSession {
   version: 1;
   createdAt: string;
@@ -195,6 +276,7 @@ export interface BriefSession {
   questions: ClientQuestion[];
   brief: BriefDraft;
   pendingChanges: PendingReplyBatch[];
+  preview: DraftLayoutPreview | null;
 }
 
 export const INPUT_LIMITS = {

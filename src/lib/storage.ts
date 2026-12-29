@@ -23,6 +23,7 @@ export function loadSession(): BriefSession | null {
       pendingChanges: Array.isArray(parsed.pendingChanges)
         ? parsed.pendingChanges
         : [],
+      preview: parsed.preview ?? null,
     };
   } catch {
     return null;

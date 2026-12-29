@@ -5,12 +5,20 @@ import {
   ClipboardList,
   FileCheck2,
   HelpCircle,
+  LayoutTemplate,
   MessageSquarePlus,
   RotateCcw,
   Trash2,
 } from "lucide-react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { syncBriefSectionsPreservingManual } from "@/lib/brief-builder";
+import {
+  applySectionKeep,
+  applySectionRemove,
+  applySectionRestore,
+  computeBriefFingerprint,
+  syncPreviewWithBriefItems,
+} from "@/lib/preview-sync";
 import {
   verifyItemAgainstSources,
   verifyItemsAgainstSources,
@@ -29,6 +37,7 @@ import type {
   BriefSession,
   ChangeDecision,
   ClientQuestion,
+  DraftLayoutPreview,
   PendingReplyBatch,
   SourceDocument,
 } from "@/lib/types";
@@ -36,18 +45,20 @@ import { BriefTab } from "./BriefTab";
 import { ClearDataDialog } from "./ClearDataDialog";
 import { ItemsTab } from "./ItemsTab";
 import { PendingChangesPanel } from "./PendingChangesPanel";
+import { PreviewTab } from "./PreviewTab";
 import { PrivacyNotice } from "./PrivacyNotice";
 import { QuestionsTab } from "./QuestionsTab";
 import { ReplyModal } from "./ReplyModal";
 import { RequestIntake } from "./RequestIntake";
 import { SourcePane, type SourceHighlight } from "./SourcePane";
 
-type ActiveTab = "items" | "brief" | "questions";
+type ActiveTab = "items" | "brief" | "questions" | "preview";
 
 const TABS: { id: ActiveTab; label: string; icon: typeof ClipboardList }[] = [
   { id: "items", label: "Review items", icon: ClipboardList },
   { id: "brief", label: "Brief & checklist", icon: FileCheck2 },
   { id: "questions", label: "Client questions", icon: HelpCircle },
+  { id: "preview", label: "Preview", icon: LayoutTemplate },
 ];
 
 export function BriefReadyApp() {
@@ -64,6 +75,9 @@ export function BriefReadyApp() {
   const [replyModalOpen, setReplyModalOpen] = useState(false);
   const [isCheckingReply, setIsCheckingReply] = useState(false);
   const [replyError, setReplyError] = useState<string | null>(null);
+  const [isGeneratingPreview, setIsGeneratingPreview] = useState(false);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const lastAutoPreviewFpRef = useRef<string | null>(null);
   const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>(
     {}
   );
@@ -80,6 +94,7 @@ export function BriefReadyApp() {
         items: reVerifiedItems,
         brief: syncBriefSectionsPreservingManual(saved.brief, reVerifiedItems),
         pendingChanges: saved.pendingChanges ?? [],
+        preview: syncPreviewWithBriefItems(saved.preview ?? null, reVerifiedItems),
       });
       setActiveSourceId(saved.sources[0]?.id ?? "request");
     }
@@ -92,6 +107,96 @@ export function BriefReadyApp() {
       saveSession(session);
     }
   }, [session, hydrated]);
+
+  const currentFingerprint = useMemo(() => {
+    if (!session) return "";
+    return computeBriefFingerprint(
+      session.items,
+      session.brief,
+      session.inputAssessment.isWebsiteProject
+    );
+  }, [session]);
+
+  const updateSession = useCallback(
+    (updater: (prev: BriefSession) => BriefSession) => {
+      setSession((prev) => {
+        if (!prev) return prev;
+        const next = updater(prev);
+        return { ...next, updatedAt: new Date().toISOString() };
+      });
+    },
+    []
+  );
+
+  const runGeneratePreview = useCallback(async () => {
+    if (!session) return;
+    const fp = computeBriefFingerprint(
+      session.items,
+      session.brief,
+      session.inputAssessment.isWebsiteProject
+    );
+    lastAutoPreviewFpRef.current = fp;
+    setIsGeneratingPreview(true);
+    setPreviewError(null);
+
+    try {
+      const response = await fetch("/api/preview", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          isWebsiteProject: session.inputAssessment.isWebsiteProject,
+          briefFingerprint: fp,
+          sources: session.sources,
+          items: session.items.map((item) => ({
+            id: item.id,
+            category: item.category,
+            title: item.title,
+            value: item.value,
+            status: item.status,
+            quote: item.quote,
+            sourceLabel: item.sourceLabel,
+            manuallyEdited: item.manuallyEdited,
+          })),
+        }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        preview?: DraftLayoutPreview;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.preview) {
+        setPreviewError(
+          payload?.error ??
+            "Could not build the draft layout preview. Please try again."
+        );
+        return;
+      }
+
+      updateSession((prev) => ({
+        ...prev,
+        preview: payload.preview!,
+      }));
+    } catch {
+      setPreviewError(
+        "Network error while generating the draft layout preview."
+      );
+    } finally {
+      setIsGeneratingPreview(false);
+    }
+  }, [session, updateSession]);
+
+  // Auto-generate or refresh the draft layout preview when the user views the
+  // Preview tab and the brief has changed since the last preview generation.
+  useEffect(() => {
+    if (!session || activeTab !== "preview" || isGeneratingPreview) return;
+    const needsGeneration =
+      session.preview === null ||
+      session.preview.briefFingerprint !== currentFingerprint;
+    if (needsGeneration && lastAutoPreviewFpRef.current !== currentFingerprint) {
+      void runGeneratePreview();
+    }
+  }, [session, activeTab, currentFingerprint, isGeneratingPreview, runGeneratePreview]);
 
   async function runAnalyze(text: string) {
     setLastSubmittedText(text);
@@ -123,9 +228,11 @@ export function BriefReadyApp() {
         return;
       }
 
+      lastAutoPreviewFpRef.current = null;
       setSession(payload.session);
       setActiveSourceId(payload.session.sources[0]?.id ?? "request");
       setActiveHighlight(null);
+      setPreviewError(null);
       setActiveTab("items");
     } catch {
       setAnalyzeError(
@@ -198,14 +305,6 @@ export function BriefReadyApp() {
     }
   }
 
-  function updateSession(updater: (prev: BriefSession) => BriefSession) {
-    setSession((prev) => {
-      if (!prev) return prev;
-      const next = updater(prev);
-      return { ...next, updatedAt: new Date().toISOString() };
-    });
-  }
-
   function handleHighlight(highlight: SourceHighlight) {
     setActiveSourceId(highlight.sourceId);
     setActiveHighlight(highlight);
@@ -228,11 +327,7 @@ export function BriefReadyApp() {
           ...patch,
           manuallyEdited: onlyChecklist ? item.manuallyEdited : true,
         };
-        if (
-          "status" in patch ||
-          "quote" in patch ||
-          "sourceId" in patch
-        ) {
+        if ("status" in patch || "quote" in patch || "sourceId" in patch) {
           return verifyItemAgainstSources(updated, prev.sources);
         }
         return updated;
@@ -241,6 +336,7 @@ export function BriefReadyApp() {
         ...prev,
         items: nextItems,
         brief: syncBriefSectionsPreservingManual(prev.brief, nextItems),
+        preview: syncPreviewWithBriefItems(prev.preview, nextItems),
       };
     });
   }
@@ -284,6 +380,7 @@ export function BriefReadyApp() {
         ...prev,
         items: nextItems,
         brief: syncBriefSectionsPreservingManual(prev.brief, nextItems),
+        preview: syncPreviewWithBriefItems(prev.preview, nextItems),
       };
     });
   }
@@ -357,9 +454,11 @@ export function BriefReadyApp() {
 
   function handleClearConfirm() {
     clearSession();
+    lastAutoPreviewFpRef.current = null;
     setSession(null);
     setAnalyzeError(null);
     setReplyError(null);
+    setPreviewError(null);
     setLastSubmittedText("");
     setActiveHighlight(null);
     setActiveTab("items");
@@ -545,9 +644,21 @@ export function BriefReadyApp() {
                       changeId: string,
                       decision: Exclude<ChangeDecision, "pending">
                     ) =>
-                      updateSession((prev) =>
-                        applyItemChangeDecision(prev, batchId, changeId, decision)
-                      )
+                      updateSession((prev) => {
+                        const updated = applyItemChangeDecision(
+                          prev,
+                          batchId,
+                          changeId,
+                          decision
+                        );
+                        return {
+                          ...updated,
+                          preview: syncPreviewWithBriefItems(
+                            updated.preview,
+                            updated.items
+                          ),
+                        };
+                      })
                     }
                     onQuestionDecision={(
                       batchId: string,
@@ -564,7 +675,16 @@ export function BriefReadyApp() {
                       )
                     }
                     onAcceptAllSafe={(batchId) =>
-                      updateSession((prev) => acceptAllSafeChanges(prev, batchId))
+                      updateSession((prev) => {
+                        const updated = acceptAllSafeChanges(prev, batchId);
+                        return {
+                          ...updated,
+                          preview: syncPreviewWithBriefItems(
+                            updated.preview,
+                            updated.items
+                          ),
+                        };
+                      })
                     }
                     onRejectAllPending={(batchId) =>
                       updateSession((prev) =>
@@ -691,6 +811,38 @@ export function BriefReadyApp() {
                         onUpdateQuestion={handleUpdateQuestion}
                         onAddQuestion={handleAddQuestion}
                         onDeleteQuestion={handleDeleteQuestion}
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    aria-labelledby="tab-preview"
+                    hidden={activeTab !== "preview"}
+                  >
+                    <div className="pt-4">
+                      <PreviewTab
+                        preview={session.preview}
+                        currentFingerprint={currentFingerprint}
+                        isLoading={isGeneratingPreview}
+                        error={previewError}
+                        onGenerate={() => void runGeneratePreview()}
+                        onHighlight={handleHighlight}
+                        onKeepSection={(pageId, sectionId) =>
+                          updateSession((prev) =>
+                            applySectionKeep(prev, pageId, sectionId)
+                          )
+                        }
+                        onRemoveSection={(pageId, sectionId) =>
+                          updateSession((prev) =>
+                            applySectionRemove(prev, pageId, sectionId)
+                          )
+                        }
+                        onRestoreSection={(pageId, sectionId) =>
+                          updateSession((prev) =>
+                            applySectionRestore(prev, pageId, sectionId)
+                          )
+                        }
                       />
                     </div>
                   </div>

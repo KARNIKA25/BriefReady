@@ -127,6 +127,7 @@ export async function POST(request: Request) {
         manuallyEditedKeys: [],
       },
       pendingChanges: [],
+      preview: null,
     };
 
     return NextResponse.json({ session });

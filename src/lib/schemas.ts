@@ -3,6 +3,8 @@ import {
   BRIEF_CATEGORIES,
   INPUT_LIMITS,
   ITEM_STATUSES,
+  PREVIEW_SECTION_STATUSES,
+  PREVIEW_SECTION_TYPES,
   QUESTION_PRIORITIES,
 } from "./types";
 
@@ -329,4 +331,134 @@ export const REPLY_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
     },
   },
   required: ["summary", "itemChanges", "questionChanges"],
+};
+
+// --- Step 4: Draft layout preview schemas ---
+
+export const previewInputSchema = z.object({
+  isWebsiteProject: z.boolean(),
+  sources: z.array(sourceDocumentInputSchema).min(1).max(20),
+  items: z.array(briefItemContextSchema).max(100),
+});
+
+export const rawPreviewFieldSchema = z.object({
+  label: z.string().min(1).max(100),
+  isConfirmed: z.boolean(),
+  confirmedText: z.string().max(240).nullable(),
+});
+
+export const rawPreviewSectionSchema = z.object({
+  id: z.string().min(1).max(64),
+  type: z.enum(PREVIEW_SECTION_TYPES),
+  label: z.string().min(1).max(100),
+  status: z.enum(PREVIEW_SECTION_STATUSES),
+  quote: z.string().max(1000).nullable(),
+  sourceId: z.string().max(64).nullable(),
+  relatedItemIds: z.array(z.string().min(1).max(64)).max(12),
+  fields: z.array(rawPreviewFieldSchema).max(8),
+});
+
+export const rawPreviewPageSchema = z.object({
+  id: z.string().min(1).max(64),
+  name: z.string().min(1).max(80),
+  route: z.string().min(1).max(80),
+  sections: z.array(rawPreviewSectionSchema).max(14),
+});
+
+export const previewResponseSchema = z.object({
+  canPreview: z.boolean(),
+  reasonIfNoPreview: z.string().max(400).nullable(),
+  pages: z.array(rawPreviewPageSchema).max(8),
+});
+
+export type PreviewResponse = z.infer<typeof previewResponseSchema>;
+
+export const PREVIEW_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
+  type: "object",
+  properties: {
+    canPreview: {
+      type: "boolean",
+      description:
+        "False if this is not a website/web UI request or if there is too little information to sketch pages without guessing.",
+    },
+    reasonIfNoPreview: {
+      type: ["string", "null"],
+      description:
+        "Clear 1-2 sentence explanation if canPreview is false; otherwise null.",
+    },
+    pages: {
+      type: "array",
+      description:
+        "Likely screens/pages built strictly from the brief. Empty if canPreview is false.",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          name: { type: "string" },
+          route: { type: "string" },
+          sections: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                id: { type: "string" },
+                type: {
+                  type: "string",
+                  enum: [...PREVIEW_SECTION_TYPES],
+                },
+                label: {
+                  type: "string",
+                  description:
+                    "Short neutral structural label (e.g., 'Hero intro', 'Shop catalog grid', 'Workshop inquiry form'). No invented brand names or marketing copy.",
+                },
+                status: {
+                  type: "string",
+                  enum: [...PREVIEW_SECTION_STATUSES],
+                },
+                quote: {
+                  type: ["string", "null"],
+                  description:
+                    "EXACT verbatim contiguous quote from the matching source document for confirmed (and unclear if quoted) sections; null for suggested sections.",
+                },
+                sourceId: {
+                  type: ["string", "null"],
+                  description: "Source ID where the quote appears, e.g. 'request' or 'reply-1'.",
+                },
+                relatedItemIds: {
+                  type: "array",
+                  items: { type: "string" },
+                },
+                fields: {
+                  type: "array",
+                  description:
+                    "Generic content slots inside this section (e.g. 'Headline', 'Hero image', 'Price', 'CTA label'). Leave confirmedText=null and isConfirmed=false for any missing content.",
+                  items: {
+                    type: "object",
+                    properties: {
+                      label: { type: "string" },
+                      isConfirmed: { type: "boolean" },
+                      confirmedText: { type: ["string", "null"] },
+                    },
+                    required: ["label", "isConfirmed", "confirmedText"],
+                  },
+                },
+              },
+              required: [
+                "id",
+                "type",
+                "label",
+                "status",
+                "quote",
+                "sourceId",
+                "relatedItemIds",
+                "fields",
+              ],
+            },
+          },
+        },
+        required: ["id", "name", "route", "sections"],
+      },
+    },
+  },
+  required: ["canPreview", "reasonIfNoPreview", "pages"],
 };

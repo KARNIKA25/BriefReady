@@ -53,6 +53,7 @@ function makeSession(items: BriefItem[], questions: ClientQuestion[] = []): Brie
       manuallyEditedKeys: ["projectOverview"],
     },
     pendingChanges: [],
+    preview: null,
   };
 }
 
