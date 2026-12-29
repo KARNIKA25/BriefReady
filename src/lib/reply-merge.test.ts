@@ -54,6 +54,7 @@ function makeSession(items: BriefItem[], questions: ClientQuestion[] = []): Brie
     },
     pendingChanges: [],
     preview: null,
+    contradictions: [],
   };
 }
 
@@ -113,6 +114,7 @@ describe("reply-merge", () => {
           },
         ],
         questionChanges: [],
+        contradictions: [],
       },
     });
 
@@ -179,6 +181,7 @@ describe("reply-merge", () => {
           },
         ],
         questionChanges: [],
+        contradictions: [],
       },
     });
 
@@ -252,6 +255,7 @@ describe("reply-merge", () => {
             quote: "Launch target is 20 June.",
           },
         ],
+        contradictions: [],
       },
     });
 
@@ -285,6 +289,7 @@ describe("reply-merge", () => {
           },
         ],
         questionChanges: [],
+        contradictions: [],
       },
     });
 

@@ -3,6 +3,7 @@
 import {
   CheckCircle2,
   CircleDashed,
+  GitCompareArrows,
   HelpCircle,
   Info,
   OctagonAlert,
@@ -72,6 +73,15 @@ export function ManualEditBadge() {
     <span className="inline-flex items-center gap-1 rounded-full border border-solid border-[var(--border-strong)] bg-[var(--bg-subtle)] px-2 py-0.5 text-xs font-medium text-[var(--ink-primary)]">
       <PencilLine aria-hidden="true" className="size-3 shrink-0" />
       <span>Manually edited</span>
+    </span>
+  );
+}
+
+export function ConflictBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-double border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--danger-ink)]">
+      <GitCompareArrows aria-hidden="true" className="size-3.5 shrink-0" />
+      <span>Conflict</span>
     </span>
   );
 }

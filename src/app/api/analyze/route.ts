@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { generateBriefSections } from "@/lib/brief-builder";
 import {
+  buildVerifiedContradictions,
+  enforceContradictionsOnItemsAndQuestions,
+} from "@/lib/contradictions";
+import {
   callStructuredLlm,
   LlmConfigError,
   LlmProviderError,
@@ -99,15 +103,30 @@ export async function POST(request: Request) {
     // Deterministic code-side quote verification; failed quotes downgrade to Unclear.
     const verifiedItems = verifyItemsAgainstSources(rawItems, [requestSource]);
 
-    const questions: ClientQuestion[] = result.data.questions.map((raw, idx) => ({
-      id: raw.id.trim() || `q-${idx + 1}`,
-      question: raw.question.trim(),
-      priority: raw.priority,
-      reason: raw.reason.trim(),
-      relatedItemIds: raw.relatedItemIds,
-      resolved: false,
-      manuallyEdited: false,
-    }));
+    const rawQuestions: ClientQuestion[] = result.data.questions.map(
+      (raw, idx) => ({
+        id: raw.id.trim() || `q-${idx + 1}`,
+        question: raw.question.trim(),
+        priority: raw.priority,
+        reason: raw.reason.trim(),
+        relatedItemIds: raw.relatedItemIds,
+        resolved: false,
+        manuallyEdited: false,
+      })
+    );
+
+    // Verify both sides of every contradiction; force conflicted items to Unclear
+    // and ensure a Blocking client question exists for each conflict.
+    const verifiedContradictions = buildVerifiedContradictions(
+      result.data.contradictions,
+      [requestSource],
+      "conflict-req"
+    );
+    const enforced = enforceContradictionsOnItemsAndQuestions(
+      verifiedItems,
+      rawQuestions,
+      verifiedContradictions
+    );
 
     const session: BriefSession = {
       version: 1,
@@ -116,18 +135,20 @@ export async function POST(request: Request) {
       modelUsed: result.model,
       inputAssessment: result.data.inputAssessment,
       sources: [requestSource],
-      items: verifiedItems,
-      questions,
+      items: enforced.items,
+      questions: enforced.questions,
       brief: {
-        // Brief is built AFTER quote verification so downgraded items read "To be confirmed".
+        // Brief is built AFTER quote verification and contradiction enforcement
+        // so downgraded/conflicted items read "To be confirmed".
         sections: generateBriefSections(
-          verifiedItems,
+          enforced.items,
           result.data.projectOverview
         ),
         manuallyEditedKeys: [],
       },
       pendingChanges: [],
       preview: null,
+      contradictions: enforced.contradictions,
     };
 
     return NextResponse.json({ session });

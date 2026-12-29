@@ -4,6 +4,7 @@ import {
   AlertTriangle,
   ClipboardList,
   FileCheck2,
+  GitCompareArrows,
   HelpCircle,
   LayoutTemplate,
   MessageSquarePlus,
@@ -12,6 +13,12 @@ import {
 } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { syncBriefSectionsPreservingManual } from "@/lib/brief-builder";
+import {
+  enforceContradictionsOnItemsAndQuestions,
+  getOpenConflictItemIds,
+  reopenContradiction,
+  resolveContradiction,
+} from "@/lib/contradictions";
 import {
   applySectionKeep,
   applySectionRemove,
@@ -37,12 +44,14 @@ import type {
   BriefSession,
   ChangeDecision,
   ClientQuestion,
+  Contradiction,
   DraftLayoutPreview,
   PendingReplyBatch,
   SourceDocument,
 } from "@/lib/types";
 import { BriefTab } from "./BriefTab";
 import { ClearDataDialog } from "./ClearDataDialog";
+import { ConflictsTab } from "./ConflictsTab";
 import { ItemsTab } from "./ItemsTab";
 import { PendingChangesPanel } from "./PendingChangesPanel";
 import { PreviewTab } from "./PreviewTab";
@@ -52,13 +61,14 @@ import { ReplyModal } from "./ReplyModal";
 import { RequestIntake } from "./RequestIntake";
 import { SourcePane, type SourceHighlight } from "./SourcePane";
 
-type ActiveTab = "items" | "brief" | "questions" | "preview";
+type ActiveTab = "items" | "brief" | "questions" | "preview" | "conflicts";
 
 const TABS: { id: ActiveTab; label: string; icon: typeof ClipboardList }[] = [
   { id: "items", label: "Review items", icon: ClipboardList },
   { id: "brief", label: "Brief & checklist", icon: FileCheck2 },
   { id: "questions", label: "Client questions", icon: HelpCircle },
   { id: "preview", label: "Preview", icon: LayoutTemplate },
+  { id: "conflicts", label: "Conflicts", icon: GitCompareArrows },
 ];
 
 export function BriefReadyApp() {
@@ -89,12 +99,23 @@ export function BriefReadyApp() {
         saved.items,
         saved.sources
       );
+      const contradictions = saved.contradictions ?? [];
+      const enforced = enforceContradictionsOnItemsAndQuestions(
+        reVerifiedItems,
+        saved.questions,
+        contradictions
+      );
       setSession({
         ...saved,
-        items: reVerifiedItems,
-        brief: syncBriefSectionsPreservingManual(saved.brief, reVerifiedItems),
+        items: enforced.items,
+        questions: enforced.questions,
+        contradictions: enforced.contradictions,
+        brief: syncBriefSectionsPreservingManual(saved.brief, enforced.items),
         pendingChanges: saved.pendingChanges ?? [],
-        preview: syncPreviewWithBriefItems(saved.preview ?? null, reVerifiedItems),
+        preview: syncPreviewWithBriefItems(
+          saved.preview ?? null,
+          enforced.items
+        ),
       });
       setActiveSourceId(saved.sources[0]?.id ?? "request");
     }
@@ -115,6 +136,11 @@ export function BriefReadyApp() {
       session.brief,
       session.inputAssessment.isWebsiteProject
     );
+  }, [session]);
+
+  const conflictItemIds = useMemo(() => {
+    if (!session) return new Set<string>();
+    return getOpenConflictItemIds(session.contradictions);
   }, [session]);
 
   const updateSession = useCallback(
@@ -186,8 +212,6 @@ export function BriefReadyApp() {
     }
   }, [session, updateSession]);
 
-  // Auto-generate or refresh the draft layout preview when the user views the
-  // Preview tab and the brief has changed since the last preview generation.
   useEffect(() => {
     if (!session || activeTab !== "preview" || isGeneratingPreview) return;
     const needsGeneration =
@@ -196,7 +220,13 @@ export function BriefReadyApp() {
     if (needsGeneration && lastAutoPreviewFpRef.current !== currentFingerprint) {
       void runGeneratePreview();
     }
-  }, [session, activeTab, currentFingerprint, isGeneratingPreview, runGeneratePreview]);
+  }, [
+    session,
+    activeTab,
+    currentFingerprint,
+    isGeneratingPreview,
+    runGeneratePreview,
+  ]);
 
   async function runAnalyze(text: string) {
     setLastSubmittedText(text);
@@ -277,6 +307,7 @@ export function BriefReadyApp() {
       const payload = (await response.json().catch(() => null)) as {
         source?: SourceDocument;
         batch?: PendingReplyBatch;
+        contradictions?: Contradiction[];
         error?: string;
       } | null;
 
@@ -288,12 +319,25 @@ export function BriefReadyApp() {
         return;
       }
 
-      const { source, batch } = payload;
-      updateSession((prev) => ({
-        ...prev,
-        sources: [...prev.sources, source],
-        pendingChanges: [batch, ...prev.pendingChanges],
-      }));
+      const { source, batch, contradictions = [] } = payload;
+      updateSession((prev) => {
+        const mergedContradictions = [...contradictions, ...prev.contradictions];
+        const enforced = enforceContradictionsOnItemsAndQuestions(
+          prev.items,
+          prev.questions,
+          mergedContradictions
+        );
+        return {
+          ...prev,
+          sources: [...prev.sources, source],
+          pendingChanges: [batch, ...prev.pendingChanges],
+          contradictions: enforced.contradictions,
+          items: enforced.items,
+          questions: enforced.questions,
+          brief: syncBriefSectionsPreservingManual(prev.brief, enforced.items),
+          preview: syncPreviewWithBriefItems(prev.preview, enforced.items),
+        };
+      });
       setActiveSourceId(source.id);
       setReplyModalOpen(false);
     } catch {
@@ -488,6 +532,9 @@ export function BriefReadyApp() {
     ? session.items.filter((i) => i.quoteVerification.status === "failed")
         .length
     : 0;
+  const openConflictCount = session
+    ? session.contradictions.filter((c) => c.status === "open").length
+    : 0;
   const nextReplyNumber = session
     ? session.sources.filter((s) => s.kind === "reply").length + 1
     : 1;
@@ -604,17 +651,35 @@ export function BriefReadyApp() {
                   {unverifiedCount > 0
                     ? ` · ${unverifiedCount} unverified quote${unverifiedCount === 1 ? "" : "s"}`
                     : ""}
+                  {openConflictCount > 0
+                    ? ` · ${openConflictCount} conflict${openConflictCount === 1 ? "" : "s"}`
+                    : ""}
                 </p>
               </div>
-              {unverifiedCount > 0 && (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1 text-xs font-semibold text-[var(--danger-ink)]">
-                  <AlertTriangle aria-hidden="true" className="size-3.5" />
-                  <span>
-                    {unverifiedCount} unverified quote
-                    {unverifiedCount === 1 ? "" : "s"} downgraded to Unclear
+              <div className="flex flex-wrap items-center gap-2">
+                {openConflictCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setActiveTab("conflicts")}
+                    className="inline-flex items-center gap-1.5 rounded-full border border-double border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1 text-xs font-semibold text-[var(--danger-ink)] hover:opacity-90"
+                  >
+                    <GitCompareArrows aria-hidden="true" className="size-3.5" />
+                    <span>
+                      {openConflictCount} open conflict
+                      {openConflictCount === 1 ? "" : "s"}
+                    </span>
+                  </button>
+                )}
+                {unverifiedCount > 0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1 text-xs font-semibold text-[var(--danger-ink)]">
+                    <AlertTriangle aria-hidden="true" className="size-3.5" />
+                    <span>
+                      {unverifiedCount} unverified quote
+                      {unverifiedCount === 1 ? "" : "s"} downgraded
+                    </span>
                   </span>
-                </span>
-              )}
+                )}
+              </div>
             </div>
 
             <PrivacyNotice compact />
@@ -651,11 +716,23 @@ export function BriefReadyApp() {
                           changeId,
                           decision
                         );
+                        const enforced = enforceContradictionsOnItemsAndQuestions(
+                          updated.items,
+                          updated.questions,
+                          updated.contradictions
+                        );
                         return {
                           ...updated,
+                          items: enforced.items,
+                          questions: enforced.questions,
+                          contradictions: enforced.contradictions,
+                          brief: syncBriefSectionsPreservingManual(
+                            updated.brief,
+                            enforced.items
+                          ),
                           preview: syncPreviewWithBriefItems(
                             updated.preview,
-                            updated.items
+                            enforced.items
                           ),
                         };
                       })
@@ -677,11 +754,23 @@ export function BriefReadyApp() {
                     onAcceptAllSafe={(batchId) =>
                       updateSession((prev) => {
                         const updated = acceptAllSafeChanges(prev, batchId);
+                        const enforced = enforceContradictionsOnItemsAndQuestions(
+                          updated.items,
+                          updated.questions,
+                          updated.contradictions
+                        );
                         return {
                           ...updated,
+                          items: enforced.items,
+                          questions: enforced.questions,
+                          contradictions: enforced.contradictions,
+                          brief: syncBriefSectionsPreservingManual(
+                            updated.brief,
+                            enforced.items
+                          ),
                           preview: syncPreviewWithBriefItems(
                             updated.preview,
-                            updated.items
+                            enforced.items
                           ),
                         };
                       })
@@ -717,6 +806,8 @@ export function BriefReadyApp() {
                           ? session.items.length
                           : tab.id === "questions"
                           ? session.questions.filter((q) => !q.resolved).length
+                          : tab.id === "conflicts"
+                          ? openConflictCount
                           : null;
 
                       return (
@@ -747,7 +838,13 @@ export function BriefReadyApp() {
                           <Icon aria-hidden="true" className="size-4 shrink-0" />
                           <span>{tab.label}</span>
                           {badgeCount !== null && (
-                            <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-xs tabular-nums text-[var(--ink-secondary)]">
+                            <span
+                              className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
+                                tab.id === "conflicts" && openConflictCount > 0
+                                  ? "bg-[var(--danger-bg)] font-semibold text-[var(--danger-ink)]"
+                                  : "bg-[var(--bg-subtle)] text-[var(--ink-secondary)]"
+                              }`}
+                            >
                               {badgeCount}
                             </span>
                           )}
@@ -765,6 +862,7 @@ export function BriefReadyApp() {
                       <ItemsTab
                         items={session.items}
                         sources={session.sources}
+                        conflictItemIds={conflictItemIds}
                         activeHighlight={activeHighlight}
                         onHighlight={handleHighlight}
                         onUpdateItem={handleUpdateItem}
@@ -843,6 +941,27 @@ export function BriefReadyApp() {
                             applySectionRestore(prev, pageId, sectionId)
                           )
                         }
+                      />
+                    </div>
+                  </div>
+
+                  <div
+                    role="tabpanel"
+                    aria-labelledby="tab-conflicts"
+                    hidden={activeTab !== "conflicts"}
+                  >
+                    <div className="pt-4">
+                      <ConflictsTab
+                        contradictions={session.contradictions}
+                        onResolve={(id, chosen) =>
+                          updateSession((prev) =>
+                            resolveContradiction(prev, id, chosen)
+                          )
+                        }
+                        onReopen={(id) =>
+                          updateSession((prev) => reopenContradiction(prev, id))
+                        }
+                        onHighlight={handleHighlight}
                       />
                     </div>
                   </div>

@@ -40,6 +40,23 @@ export const rawClientQuestionSchema = z.object({
   relatedItemIds: z.array(z.string().min(1).max(64)).max(12),
 });
 
+export const rawContradictionSchema = z.object({
+  id: z.string().min(1).max(64),
+  topic: z.string().min(1).max(120),
+  explanation: z.string().min(1).max(300),
+  relatedItemIds: z.array(z.string().min(1).max(64)).max(12),
+  quoteA: z.object({
+    text: z.string().min(1).max(1000),
+    sourceId: z.string().min(1).max(64),
+  }),
+  quoteB: z.object({
+    text: z.string().min(1).max(1000),
+    sourceId: z.string().min(1).max(64),
+  }),
+});
+
+export type RawContradiction = z.infer<typeof rawContradictionSchema>;
+
 export const analyzeResponseSchema = z.object({
   inputAssessment: z.object({
     kind: z.enum(["project_request", "non_project", "too_short"]),
@@ -49,6 +66,7 @@ export const analyzeResponseSchema = z.object({
   projectOverview: z.string().max(600),
   items: z.array(rawExtractedItemSchema).max(60),
   questions: z.array(rawClientQuestionSchema).max(20),
+  contradictions: z.array(rawContradictionSchema).max(15).default([]),
 });
 
 export type AnalyzeResponse = z.infer<typeof analyzeResponseSchema>;
@@ -159,8 +177,52 @@ export const ANALYZE_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
         required: ["id", "question", "priority", "reason", "relatedItemIds"],
       },
     },
+    contradictions: {
+      type: "array",
+      description:
+        "Any internal conflicts within the project request where two statements disagree (e.g. conflicting dates, single-page vs multi-page, no e-commerce vs cart/payment, who writes copy).",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          topic: { type: "string" },
+          explanation: { type: "string" },
+          relatedItemIds: { type: "array", items: { type: "string" } },
+          quoteA: {
+            type: "object",
+            properties: {
+              text: { type: "string" },
+              sourceId: { type: "string" },
+            },
+            required: ["text", "sourceId"],
+          },
+          quoteB: {
+            type: "object",
+            properties: {
+              text: { type: "string" },
+              sourceId: { type: "string" },
+            },
+            required: ["text", "sourceId"],
+          },
+        },
+        required: [
+          "id",
+          "topic",
+          "explanation",
+          "relatedItemIds",
+          "quoteA",
+          "quoteB",
+        ],
+      },
+    },
   },
-  required: ["inputAssessment", "projectOverview", "items", "questions"],
+  required: [
+    "inputAssessment",
+    "projectOverview",
+    "items",
+    "questions",
+    "contradictions",
+  ],
 };
 
 // --- Step 3: Client reply loop schemas ---
@@ -234,6 +296,7 @@ export const replyResponseSchema = z.object({
   summary: z.string().min(1).max(400),
   itemChanges: z.array(rawReplyItemChangeSchema).max(30),
   questionChanges: z.array(rawReplyQuestionChangeSchema).max(15),
+  contradictions: z.array(rawContradictionSchema).max(15).default([]),
 });
 
 export type ReplyResponse = z.infer<typeof replyResponseSchema>;
@@ -329,8 +392,46 @@ export const REPLY_GEMINI_JSON_SCHEMA: Record<string, unknown> = {
         ],
       },
     },
+    contradictions: {
+      type: "array",
+      description:
+        "Conflicts between earlier sources and the new client reply, or within the new client reply itself.",
+      items: {
+        type: "object",
+        properties: {
+          id: { type: "string" },
+          topic: { type: "string" },
+          explanation: { type: "string" },
+          relatedItemIds: { type: "array", items: { type: "string" } },
+          quoteA: {
+            type: "object",
+            properties: {
+              text: { type: "string" },
+              sourceId: { type: "string" },
+            },
+            required: ["text", "sourceId"],
+          },
+          quoteB: {
+            type: "object",
+            properties: {
+              text: { type: "string" },
+              sourceId: { type: "string" },
+            },
+            required: ["text", "sourceId"],
+          },
+        },
+        required: [
+          "id",
+          "topic",
+          "explanation",
+          "relatedItemIds",
+          "quoteA",
+          "quoteB",
+        ],
+      },
+    },
   },
-  required: ["summary", "itemChanges", "questionChanges"],
+  required: ["summary", "itemChanges", "questionChanges", "contradictions"],
 };
 
 // --- Step 4: Draft layout preview schemas ---

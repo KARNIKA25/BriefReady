@@ -15,6 +15,7 @@ import {
 } from "@/lib/types";
 import type { SourceHighlight } from "./SourcePane";
 import {
+  ConflictBadge,
   ItemStatusBadge,
   ManualEditBadge,
   UnverifiedQuoteBadge,
@@ -23,6 +24,7 @@ import {
 interface ItemsTabProps {
   items: BriefItem[];
   sources: SourceDocument[];
+  conflictItemIds: Set<string>;
   activeHighlight: SourceHighlight | null;
   onHighlight: (highlight: SourceHighlight) => void;
   onUpdateItem: (id: string, patch: Partial<BriefItem>) => void;
@@ -30,11 +32,12 @@ interface ItemsTabProps {
   onDeleteItem: (id: string) => void;
 }
 
-type StatusFilter = "all" | ItemStatus | "unverified";
+type StatusFilter = "all" | ItemStatus | "unverified" | "conflicts";
 
 export function ItemsTab({
   items,
   sources,
+  conflictItemIds,
   activeHighlight,
   onHighlight,
   onUpdateItem,
@@ -51,12 +54,16 @@ export function ItemsTab({
     missing: items.filter((i) => i.status === "missing").length,
     unverified: items.filter((i) => i.quoteVerification.status === "failed")
       .length,
+    conflicts: items.filter((i) => conflictItemIds.has(i.id)).length,
   };
 
   const filteredItems = items.filter((item) => {
     if (statusFilter === "all") return true;
     if (statusFilter === "unverified") {
       return item.quoteVerification.status === "failed";
+    }
+    if (statusFilter === "conflicts") {
+      return conflictItemIds.has(item.id);
     }
     return item.status === statusFilter;
   });
@@ -65,6 +72,7 @@ export function ItemsTab({
     { id: "all", label: "All" },
     ...ITEM_STATUSES.map((st) => ({ id: st, label: STATUS_LABELS[st] })),
     { id: "unverified", label: "Quote unverified" },
+    { id: "conflicts", label: "Conflicts" },
   ];
 
   function triggerHighlight(item: BriefItem) {
@@ -206,6 +214,9 @@ export function ItemsTab({
                                   {item.title}
                                 </span>
                                 <ItemStatusBadge status={item.status} />
+                                {conflictItemIds.has(item.id) && (
+                                  <ConflictBadge />
+                                )}
                                 {isUnverified && <UnverifiedQuoteBadge />}
                                 {item.manuallyEdited && <ManualEditBadge />}
                               </div>

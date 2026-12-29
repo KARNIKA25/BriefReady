@@ -35,7 +35,8 @@ HONESTY & EXTRACTION RULES:
    - projectOverview must contain ONLY confirmed explicit facts, or "To be confirmed" if little is confirmed.
    - For unclear/missing items, value must describe what needs confirming neutrally, not assume an answer.
 5. Generate a short, prioritised list of client questions (max 12), Blocking first, Non-blocking second, each with a concise one-line reason. Do not ask trivial duplicates.
-6. Keep IDs short and unique (item-1, item-2, ... and q-1, q-2, ...). Output valid JSON conforming strictly to the requested schema.`;
+6. Detect internal contradictions within <client_request_data> (e.g., conflicting launch dates, single-page vs multi-page, no e-commerce vs shopping cart/payments, client provides copy vs freelancer writes copy). For each conflict, add an entry to contradictions with exact verbatim quoteA and quoteB (both sourceId="request") and mark related items status="unclear".
+7. Keep IDs short and unique (item-1, item-2, ..., q-1, q-2, ..., c-1, c-2, ...). Output valid JSON conforming strictly to the requested schema.`;
 
 export function buildAnalyzeUserPrompt(requestText: string): string {
   return [
@@ -58,7 +59,8 @@ RULES FOR REPLY UPDATES:
 3. Every "confirmed" or "unclear" quote MUST be copied EXACTLY verbatim from <new_client_reply_data> (never from older sources, never paraphrased, no ellipses).
 4. If the reply introduces vague language (e.g. "soon", "maybe"), label status="unclear". Only label "confirmed" when explicitly settled.
 5. Note: if a reply resolves an open question from <existing_brief_state>, add a questionChanges entry with kind="resolve", targetQuestionId, and the exact quote from <new_client_reply_data>. If the reply creates a new ambiguity, add kind="add".
-6. Output valid JSON conforming strictly to the requested schema.`;
+6. Detect contradictions between existing sources and <new_client_reply_data> (or inside <new_client_reply_data>). Set quoteA.sourceId and quoteB.sourceId to exact source IDs (e.g., "request" vs the new reply's id). Copy both quotes verbatim.
+7. Output valid JSON conforming strictly to the requested schema.`;
 
 export function buildReplyUserPrompt(params: {
   previousSources: SourceDocument[];
@@ -75,6 +77,7 @@ export function buildReplyUserPrompt(params: {
     priority: string;
     resolved: boolean;
   }[];
+  newReplyId: string;
   newReplyLabel: string;
   newReplyText: string;
 }): string {
@@ -99,7 +102,7 @@ export function buildReplyUserPrompt(params: {
     "EXISTING BRIEF STATE:",
     wrapUntrustedData("existing_brief_state", briefJson),
     "",
-    `NEW CLIENT REPLY (${params.newReplyLabel}):`,
+    `NEW CLIENT REPLY (${params.newReplyLabel}, id=${params.newReplyId}):`,
     wrapUntrustedData("new_client_reply_data", params.newReplyText),
   ].join("\n");
 }

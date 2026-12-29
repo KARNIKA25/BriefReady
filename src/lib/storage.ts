@@ -24,6 +24,9 @@ export function loadSession(): BriefSession | null {
         ? parsed.pendingChanges
         : [],
       preview: parsed.preview ?? null,
+      contradictions: Array.isArray(parsed.contradictions)
+        ? parsed.contradictions
+        : [],
     };
   } catch {
     return null;

@@ -265,6 +265,33 @@ export interface DraftLayoutPreview {
   briefFingerprint: string;
 }
 
+// --- Step 5 (Stretch): Contradiction detection types ---
+
+export interface ContradictionQuote {
+  text: string;
+  sourceId: string;
+  sourceLabel: string;
+  quoteVerification: QuoteVerification;
+}
+
+export interface ContradictionResolution {
+  chosen: "a" | "b";
+  summary: string;
+  resolvedAt: string;
+}
+
+export interface Contradiction {
+  id: string;
+  topic: string;
+  explanation: string;
+  relatedItemIds: string[];
+  quoteA: ContradictionQuote;
+  quoteB: ContradictionQuote;
+  questionId: string | null;
+  status: "open" | "resolved";
+  resolution: ContradictionResolution | null;
+}
+
 export interface BriefSession {
   version: 1;
   createdAt: string;
@@ -277,6 +304,7 @@ export interface BriefSession {
   brief: BriefDraft;
   pendingChanges: PendingReplyBatch[];
   preview: DraftLayoutPreview | null;
+  contradictions: Contradiction[];
 }
 
 export const INPUT_LIMITS = {

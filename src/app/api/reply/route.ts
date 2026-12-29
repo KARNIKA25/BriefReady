@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { buildVerifiedContradictions } from "@/lib/contradictions";
 import {
   callStructuredLlm,
   LlmConfigError,
@@ -68,6 +69,7 @@ export async function POST(request: Request) {
           status: i.status,
         })),
         questions,
+        newReplyId: replySource.id,
         newReplyLabel: replySource.label,
         newReplyText: replySource.text,
       }),
@@ -103,9 +105,16 @@ export async function POST(request: Request) {
       response: result.data,
     });
 
+    const contradictions = buildVerifiedContradictions(
+      result.data.contradictions,
+      [...sources, replySource],
+      `conflict-${replySource.id}`
+    );
+
     return NextResponse.json({
       source: replySource,
       batch,
+      contradictions,
       modelUsed: result.model,
     });
   } catch (err) {
