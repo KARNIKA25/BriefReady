@@ -1,0 +1,512 @@
+"use client";
+
+import {
+  AlertTriangle,
+  ClipboardList,
+  FileCheck2,
+  HelpCircle,
+  RotateCcw,
+  Trash2,
+} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { syncBriefSectionsPreservingManual } from "@/lib/brief-builder";
+import { clearSession, loadSession, saveSession } from "@/lib/storage";
+import type {
+  BriefCategory,
+  BriefItem,
+  BriefSectionKey,
+  BriefSession,
+  ClientQuestion,
+} from "@/lib/types";
+import { BriefTab } from "./BriefTab";
+import { ClearDataDialog } from "./ClearDataDialog";
+import { ItemsTab } from "./ItemsTab";
+import { PrivacyNotice } from "./PrivacyNotice";
+import { QuestionsTab } from "./QuestionsTab";
+import { RequestIntake } from "./RequestIntake";
+import { SourcePane } from "./SourcePane";
+
+type ActiveTab = "items" | "brief" | "questions";
+
+const TABS: { id: ActiveTab; label: string; icon: typeof ClipboardList }[] = [
+  { id: "items", label: "Review items", icon: ClipboardList },
+  { id: "brief", label: "Brief & checklist", icon: FileCheck2 },
+  { id: "questions", label: "Client questions", icon: HelpCircle },
+];
+
+export function BriefReadyApp() {
+  const [hydrated, setHydrated] = useState(false);
+  const [session, setSession] = useState<BriefSession | null>(null);
+  const [lastSubmittedText, setLastSubmittedText] = useState("");
+  const [isAnalyzing, setIsAnalyzing] = useState(false);
+  const [analyzeError, setAnalyzeError] = useState<string | null>(null);
+  const [activeTab, setActiveTab] = useState<ActiveTab>("items");
+  const [activeSourceId, setActiveSourceId] = useState("request");
+  const [clearDialogOpen, setClearDialogOpen] = useState(false);
+  const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>({});
+
+  useEffect(() => {
+    const saved = loadSession();
+    if (saved) {
+      setSession(saved);
+      setActiveSourceId(saved.sources[0]?.id ?? "request");
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (session) {
+      saveSession(session);
+    }
+  }, [session, hydrated]);
+
+  async function runAnalyze(text: string) {
+    setLastSubmittedText(text);
+    setIsAnalyzing(true);
+    setAnalyzeError(null);
+
+    try {
+      const response = await fetch("/api/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ text }),
+      });
+
+      const payload = (await response.json().catch(() => null)) as {
+        session?: BriefSession;
+        error?: string;
+      } | null;
+
+      if (!response.ok || !payload?.session) {
+        setAnalyzeError(
+          payload?.error ??
+            "Could not analyze this request. Please check your connection and try again."
+        );
+        return;
+      }
+
+      if (payload.session.inputAssessment.kind !== "project_request") {
+        setAnalyzeError(payload.session.inputAssessment.message);
+        return;
+      }
+
+      setSession(payload.session);
+      setActiveSourceId(payload.session.sources[0]?.id ?? "request");
+      setActiveTab("items");
+    } catch {
+      setAnalyzeError(
+        "Network error while contacting the server. Please try again."
+      );
+    } finally {
+      setIsAnalyzing(false);
+    }
+  }
+
+  function updateSession(updater: (prev: BriefSession) => BriefSession) {
+    setSession((prev) => {
+      if (!prev) return prev;
+      const next = updater(prev);
+      return { ...next, updatedAt: new Date().toISOString() };
+    });
+  }
+
+  function handleUpdateItem(id: string, patch: Partial<BriefItem>) {
+    updateSession((prev) => {
+      const nextItems = prev.items.map((item) =>
+        item.id === id
+          ? {
+              ...item,
+              ...patch,
+              manuallyEdited:
+                Object.keys(patch).length === 1 && "checklistDone" in patch
+                  ? item.manuallyEdited
+                  : true,
+            }
+          : item
+      );
+      return {
+        ...prev,
+        items: nextItems,
+        brief: syncBriefSectionsPreservingManual(prev.brief, nextItems),
+      };
+    });
+  }
+
+  function handleAddItem(category: BriefCategory) {
+    const newId = `item-manual-${Date.now()}`;
+    const newItem: BriefItem = {
+      id: newId,
+      category,
+      title: "New item",
+      value: "To be confirmed",
+      status: "missing",
+      quote: null,
+      sourceId: null,
+      sourceLabel: null,
+      note: null,
+      quoteVerification: {
+        status: "not_applicable",
+        startIndex: null,
+        endIndex: null,
+        matchedText: null,
+        reason: null,
+      },
+      manuallyEdited: true,
+      checklistDone: false,
+    };
+    updateSession((prev) => {
+      const nextItems = [...prev.items, newItem];
+      return {
+        ...prev,
+        items: nextItems,
+        brief: syncBriefSectionsPreservingManual(prev.brief, nextItems),
+      };
+    });
+  }
+
+  function handleDeleteItem(id: string) {
+    updateSession((prev) => {
+      const nextItems = prev.items.filter((item) => item.id !== id);
+      return {
+        ...prev,
+        items: nextItems,
+        brief: syncBriefSectionsPreservingManual(prev.brief, nextItems),
+      };
+    });
+  }
+
+  function handleUpdateBriefSection(key: BriefSectionKey, value: string) {
+    updateSession((prev) => {
+      const editedKeys = prev.brief.manuallyEditedKeys.includes(key)
+        ? prev.brief.manuallyEditedKeys
+        : [...prev.brief.manuallyEditedKeys, key];
+      return {
+        ...prev,
+        brief: {
+          sections: { ...prev.brief.sections, [key]: value },
+          manuallyEditedKeys: editedKeys,
+        },
+      };
+    });
+  }
+
+  function handleResetBriefSection(key: BriefSectionKey) {
+    updateSession((prev) => {
+      const editedKeys = prev.brief.manuallyEditedKeys.filter((k) => k !== key);
+      const nextDraft = { ...prev.brief, manuallyEditedKeys: editedKeys };
+      return {
+        ...prev,
+        brief: syncBriefSectionsPreservingManual(nextDraft, prev.items),
+      };
+    });
+  }
+
+  function handleUpdateQuestion(id: string, patch: Partial<ClientQuestion>) {
+    updateSession((prev) => ({
+      ...prev,
+      questions: prev.questions.map((q) =>
+        q.id === id
+          ? {
+              ...q,
+              ...patch,
+              manuallyEdited:
+                Object.keys(patch).length === 1 && "resolved" in patch
+                  ? q.manuallyEdited
+                  : true,
+            }
+          : q
+      ),
+    }));
+  }
+
+  function handleAddQuestion() {
+    const newQ: ClientQuestion = {
+      id: `q-manual-${Date.now()}`,
+      question: "New question for the client",
+      priority: "blocking",
+      reason: "Clarifies scope before finalising the brief.",
+      relatedItemIds: [],
+      resolved: false,
+      manuallyEdited: true,
+    };
+    updateSession((prev) => ({
+      ...prev,
+      questions: [newQ, ...prev.questions],
+    }));
+  }
+
+  function handleDeleteQuestion(id: string) {
+    updateSession((prev) => ({
+      ...prev,
+      questions: prev.questions.filter((q) => q.id !== id),
+    }));
+  }
+
+  function handleClearConfirm() {
+    clearSession();
+    setSession(null);
+    setAnalyzeError(null);
+    setLastSubmittedText("");
+    setActiveTab("items");
+    setClearDialogOpen(false);
+  }
+
+  function handleTabKeyDown(e: React.KeyboardEvent, index: number) {
+    let nextIndex: number | null = null;
+    if (e.key === "ArrowRight") nextIndex = (index + 1) % TABS.length;
+    else if (e.key === "ArrowLeft")
+      nextIndex = (index - 1 + TABS.length) % TABS.length;
+    else if (e.key === "Home") nextIndex = 0;
+    else if (e.key === "End") nextIndex = TABS.length - 1;
+
+    if (nextIndex !== null) {
+      e.preventDefault();
+      const target = TABS[nextIndex];
+      if (!target) return;
+      setActiveTab(target.id);
+      const btn = tabRefs.current[target.id];
+      btn?.focus();
+      btn?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    }
+  }
+
+  return (
+    <div className="flex min-h-[100dvh] flex-col">
+      <header className="sticky top-0 z-30 border-b border-[var(--border-default)] bg-[var(--bg-surface)]/95 backdrop-blur-xs">
+        <div className="mx-auto flex max-w-[90rem] flex-wrap items-center justify-between gap-3 px-4 py-3 sm:px-6">
+          <div className="flex items-center gap-2.5">
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 28 28"
+              className="size-7 shrink-0"
+              fill="none"
+            >
+              <rect
+                x="1"
+                y="1"
+                width="26"
+                height="26"
+                rx="6"
+                fill="var(--accent)"
+              />
+              <path
+                d="M8 9h12M8 14h8M8 19h5"
+                stroke="#fff"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+              />
+              <path
+                d="M17 18.5l2 2 4-4"
+                stroke="#A7F3D0"
+                strokeWidth="2.2"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+            </svg>
+            <div className="flex items-baseline gap-2">
+              <span className="text-base font-bold tracking-tight text-[var(--ink-primary)]">
+                BriefReady
+              </span>
+              <span className="hidden text-xs text-[var(--ink-muted)] sm:inline">
+                Saved locally in browser
+              </span>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            {session && (
+              <button
+                type="button"
+                onClick={() => setClearDialogOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
+              >
+                <RotateCcw aria-hidden="true" className="size-3.5" />
+                <span>New request</span>
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => setClearDialogOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--danger-ink)] hover:border-[var(--danger-border)] hover:bg-[var(--danger-bg)]"
+            >
+              <Trash2 aria-hidden="true" className="size-3.5" />
+              <span>Clear data</span>
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main id="main-content" tabIndex={-1} className="flex-1">
+        {!hydrated ? (
+          <div className="mx-auto max-w-4xl px-4 py-12 text-sm text-[var(--ink-muted)]">
+            Loading workspace…
+          </div>
+        ) : !session ? (
+          <RequestIntake
+            initialText={lastSubmittedText}
+            isLoading={isAnalyzing}
+            error={analyzeError}
+            onSubmit={runAnalyze}
+            onRetry={
+              lastSubmittedText ? () => runAnalyze(lastSubmittedText) : undefined
+            }
+          />
+        ) : (
+          <div className="mx-auto flex w-full max-w-[90rem] flex-col gap-4 px-4 py-5 sm:px-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <h1 className="m-0 text-xl font-semibold text-[var(--ink-primary)]">
+                  Project brief review
+                </h1>
+                <p className="m-0 text-xs text-[var(--ink-muted)]">
+                  Model: {session.modelUsed} ·{" "}
+                  {session.items.filter((i) => i.status === "confirmed").length}{" "}
+                  confirmed,{" "}
+                  {session.items.filter((i) => i.status === "unclear").length}{" "}
+                  unclear,{" "}
+                  {session.items.filter((i) => i.status === "missing").length}{" "}
+                  missing
+                </p>
+              </div>
+              {session.inputAssessment.kind === "project_request" &&
+                session.items.filter((i) => i.status === "confirmed").length ===
+                  0 && (
+                  <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--unclear-border)] bg-[var(--unclear-bg)] px-3 py-1 text-xs font-semibold text-[var(--unclear-ink)]">
+                    <AlertTriangle aria-hidden="true" className="size-3.5" />
+                    <span>No confirmed facts yet</span>
+                  </span>
+                )}
+            </div>
+
+            <PrivacyNotice compact />
+
+            <div className="grid grid-cols-1 items-start gap-5 lg:grid-cols-[minmax(300px,38%)_minmax(0,1fr)]">
+              <SourcePane
+                sources={session.sources}
+                activeSourceId={activeSourceId}
+                onSelectSource={setActiveSourceId}
+              />
+
+              <section aria-label="Brief workspace" className="min-w-0">
+                <div
+                  role="tablist"
+                  aria-label="Brief review sections"
+                  className="tablist-scroll gap-1 border-b border-[var(--border-default)]"
+                >
+                  {TABS.map((tab, idx) => {
+                    const selected = activeTab === tab.id;
+                    const Icon = tab.icon;
+                    const badgeCount =
+                      tab.id === "items"
+                        ? session.items.length
+                        : tab.id === "questions"
+                        ? session.questions.filter((q) => !q.resolved).length
+                        : null;
+
+                    return (
+                      <button
+                        key={tab.id}
+                        ref={(el) => {
+                          tabRefs.current[tab.id] = el;
+                        }}
+                        type="button"
+                        role="tab"
+                        id={`tab-${tab.id}`}
+                        aria-selected={selected}
+                        tabIndex={selected ? 0 : -1}
+                        onClick={() => {
+                          setActiveTab(tab.id);
+                          tabRefs.current[tab.id]?.scrollIntoView({
+                            block: "nearest",
+                            inline: "nearest",
+                          });
+                        }}
+                        onKeyDown={(e) => handleTabKeyDown(e, idx)}
+                        className={`tab-button inline-flex items-center gap-1.5 px-3.5 py-2.5 text-sm font-medium transition-colors ${
+                          selected
+                            ? "text-[var(--accent)]"
+                            : "text-[var(--ink-secondary)] hover:text-[var(--ink-primary)]"
+                        }`}
+                      >
+                        <Icon aria-hidden="true" className="size-4 shrink-0" />
+                        <span>{tab.label}</span>
+                        {badgeCount !== null && (
+                          <span className="rounded-full bg-[var(--bg-subtle)] px-1.5 py-0.5 text-xs tabular-nums text-[var(--ink-secondary)]">
+                            {badgeCount}
+                          </span>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div
+                  role="tabpanel"
+                  aria-labelledby="tab-items"
+                  hidden={activeTab !== "items"}
+                >
+                  <div className="pt-4">
+                    <ItemsTab
+                      items={session.items}
+                      onUpdateItem={handleUpdateItem}
+                      onAddItem={handleAddItem}
+                      onDeleteItem={handleDeleteItem}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  role="tabpanel"
+                  aria-labelledby="tab-brief"
+                  hidden={activeTab !== "brief"}
+                >
+                  <div className="pt-4">
+                    <BriefTab
+                      brief={session.brief}
+                      items={session.items}
+                      onUpdateSection={handleUpdateBriefSection}
+                      onResetSection={handleResetBriefSection}
+                      onToggleChecklist={(id) => {
+                        const target = session.items.find((i) => i.id === id);
+                        if (!target) return;
+                        handleUpdateItem(id, {
+                          checklistDone: !target.checklistDone,
+                        });
+                      }}
+                      onAddDeliverable={() => {
+                        handleAddItem("deliverables");
+                        setActiveTab("items");
+                      }}
+                    />
+                  </div>
+                </div>
+
+                <div
+                  role="tabpanel"
+                  aria-labelledby="tab-questions"
+                  hidden={activeTab !== "questions"}
+                >
+                  <div className="pt-4">
+                    <QuestionsTab
+                      questions={session.questions}
+                      onUpdateQuestion={handleUpdateQuestion}
+                      onAddQuestion={handleAddQuestion}
+                      onDeleteQuestion={handleDeleteQuestion}
+                    />
+                  </div>
+                </div>
+              </section>
+            </div>
+          </div>
+        )}
+      </main>
+
+      <ClearDataDialog
+        open={clearDialogOpen}
+        onCancel={() => setClearDialogOpen(false)}
+        onConfirm={handleClearConfirm}
+      />
+    </div>
+  );
+}
