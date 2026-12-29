@@ -50,6 +50,7 @@ function makeSession(items: BriefItem[]): BriefSession {
     preview: null,
     contradictions: [],
     sampleOutput: null,
+    mockupImage: null,
   };
 }
 

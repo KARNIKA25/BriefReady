@@ -292,6 +292,16 @@ export interface Contradiction {
   resolution: ContradictionResolution | null;
 }
 
+export interface MockupImageResult {
+  dataUrl: string;
+  mimeType: string;
+  engine: "gemini-image" | "structured-svg";
+  model: string;
+  viewport: "desktop" | "mobile";
+  note: string;
+  generatedAt: string;
+}
+
 export interface BriefSession {
   version: 1;
   createdAt: string;
@@ -306,6 +316,7 @@ export interface BriefSession {
   preview: DraftLayoutPreview | null;
   contradictions: Contradiction[];
   sampleOutput: SampleOutput | null;
+  mockupImage: MockupImageResult | null;
 }
 
 // --- Sample deliverable output (safe structured JSON rendered via React) ---

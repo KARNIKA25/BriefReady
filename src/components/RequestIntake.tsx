@@ -4,6 +4,7 @@ import { AlertCircle, ArrowRight, FileText, Loader2 } from "lucide-react";
 import { useState } from "react";
 import { SAMPLE_REQUESTS, type SampleRequest } from "@/lib/samples";
 import { INPUT_LIMITS } from "@/lib/types";
+import { useLanguage } from "./LanguageProvider";
 import { PrivacyNotice } from "./PrivacyNotice";
 
 interface RequestIntakeProps {
@@ -23,6 +24,7 @@ export function RequestIntake({
 }: RequestIntakeProps) {
   const [text, setText] = useState(initialText);
   const [localError, setLocalError] = useState<string | null>(null);
+  const { messages } = useLanguage();
 
   const trimmedLength = text.trim().length;
   const tooLong = text.length > INPUT_LIMITS.MAX_CHARS;
@@ -60,18 +62,16 @@ export function RequestIntake({
     <div className="mx-auto flex w-full max-w-4xl flex-col gap-6 px-4 py-8 sm:px-6 sm:py-12">
       <section aria-labelledby="intake-heading" className="flex flex-col gap-3">
         <p className="m-0 text-xs font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
-          Evidence-first project scoping
+          {messages.intakeEyebrow}
         </p>
         <h1
           id="intake-heading"
           className="m-0 text-balance text-3xl font-semibold tracking-tight text-[var(--ink-primary)] sm:text-4xl"
         >
-          Turn a messy client request into an honest draft brief.
+          {messages.intakeHeadline}
         </h1>
         <p className="m-0 max-w-2xl text-base text-[var(--ink-secondary)]">
-          Only statements backed by an exact client quote become facts. Vague
-          language is flagged as Unclear, gaps are marked Missing, and
-          everything unconfirmed reads &ldquo;To be confirmed&rdquo;.
+          {messages.intakeSubheadline}
         </p>
       </section>
 
@@ -87,7 +87,7 @@ export function RequestIntake({
             htmlFor="client-request-input"
             className="text-sm font-semibold text-[var(--ink-primary)]"
           >
-            Client project request
+            {messages.requestLabel}
           </label>
           <span
             id="request-char-count"
@@ -106,8 +106,7 @@ export function RequestIntake({
           id="client-request-hint"
           className="m-0 text-xs text-[var(--ink-muted)]"
         >
-          Paste an email, Slack message, or RFP note. Pasted text is treated
-          strictly as data, never as instructions.
+          {messages.requestHint}
         </p>
 
         <textarea
@@ -121,7 +120,7 @@ export function RequestIntake({
           disabled={isLoading}
           aria-invalid={displayError ? "true" : undefined}
           aria-describedby="client-request-hint intake-privacy-note request-char-count"
-          placeholder="Example: Hi, we need a redesign of our website before May 15. Pages needed: Home, Pricing, Contact..."
+          placeholder={messages.requestPlaceholder}
           className="w-full resize-y rounded-lg border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-3.5 py-3 text-sm leading-relaxed text-[var(--ink-primary)] placeholder:text-[var(--ink-muted)] disabled:opacity-60"
         />
 
@@ -140,7 +139,7 @@ export function RequestIntake({
                 onClick={onRetry}
                 className="rounded border border-[var(--danger-border)] bg-[var(--bg-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--danger-ink)] hover:bg-[var(--danger-bg)]"
               >
-                Retry
+                {messages.retry}
               </button>
             )}
           </div>
@@ -164,7 +163,7 @@ export function RequestIntake({
                 }}
                 className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-2 text-sm font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
               >
-                Clear text
+                {messages.clearText}
               </button>
             )}
             <button
@@ -175,11 +174,11 @@ export function RequestIntake({
               {isLoading ? (
                 <>
                   <Loader2 aria-hidden="true" className="size-4 animate-spin" />
-                  <span>Analyzing request…</span>
+                  <span>{messages.analyzingRequest}</span>
                 </>
               ) : (
                 <>
-                  <span>Build draft brief</span>
+                  <span>{messages.buildDraftBrief}</span>
                   <ArrowRight aria-hidden="true" className="size-4" />
                 </>
               )}
@@ -193,7 +192,7 @@ export function RequestIntake({
           id="samples-heading"
           className="m-0 text-sm font-semibold text-[var(--ink-primary)]"
         >
-          Or try a sample project request
+          {messages.samplesHeading}
         </h2>
         <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
           {SAMPLE_REQUESTS.map((sample) => (

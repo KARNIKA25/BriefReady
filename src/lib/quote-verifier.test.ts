@@ -204,4 +204,39 @@ describe("verifyItemAgainstSources", () => {
     expect(verified[2]?.status).toBe("unclear");
     expect(verified[2]?.quoteVerification.status).toBe("failed");
   });
+
+  it("verifies verbatim quotes across multilingual scripts (Spanish, Hindi, Tamil, Japanese, Arabic, Cyrillic)", () => {
+    const cases = [
+      {
+        src: "Necesitamos un sitio moderno con página de precios antes del 15 de mayo.",
+        quote: "página de precios antes del 15 de mayo.",
+      },
+      {
+        src: "हमें १५ मई तक एक सरल वेबसाइट चाहिए जिसमें होम और संपर्क पेज हों।",
+        quote: "होम और संपर्क पेज हों।",
+      },
+      {
+        src: "மே 15க்குள் எளிய இணையதளம் வேண்டும்.",
+        quote: "எளிய இணையதளம் வேண்டும்.",
+      },
+      {
+        src: "5月15日までに、トップページと料金ページを含むサイトを公開したいです。",
+        quote: "トップページと料金ページを含むサイト",
+      },
+      {
+        src: "نحتاج إلى موقع إلكتروني حديث يتضمن صفحة رئيسية وصفحة تواصل قبل 15 مايو.",
+        quote: "صفحة رئيسية وصفحة تواصل",
+      },
+      {
+        src: "Нам нужен простой сайт с каталогом товаров до 15 мая.",
+        quote: "простой сайт с каталогом товаров",
+      },
+    ];
+
+    for (const c of cases) {
+      const result = verifyQuote(c.quote, c.src);
+      expect(result.status).toBe("verified");
+      expect(result.matchedText).toBe(c.quote);
+    }
+  });
 });

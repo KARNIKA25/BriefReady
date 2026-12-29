@@ -28,6 +28,7 @@ export function loadSession(): BriefSession | null {
         ? parsed.contradictions
         : [],
       sampleOutput: parsed.sampleOutput ?? null,
+      mockupImage: parsed.mockupImage ?? null,
     };
   } catch {
     return null;

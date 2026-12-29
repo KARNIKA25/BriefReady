@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { isWebsiteProject, sources, items } = parsedInput.data;
+  const { isWebsiteProject, sources, items, outputLanguage } = parsedInput.data;
   const briefFingerprint =
     typeof (body as { briefFingerprint?: unknown }).briefFingerprint === "string"
       ? (body as { briefFingerprint: string }).briefFingerprint
@@ -84,7 +84,7 @@ export async function POST(request: Request) {
   try {
     const result = await callStructuredLlm({
       systemInstruction: PREVIEW_SYSTEM_INSTRUCTION,
-      userPrompt: buildPreviewUserPrompt({ sources, items }),
+      userPrompt: buildPreviewUserPrompt({ sources, items, outputLanguage }),
       jsonSchema: PREVIEW_GEMINI_JSON_SCHEMA,
       zodSchema: previewResponseSchema,
     });

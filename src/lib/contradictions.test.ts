@@ -83,6 +83,7 @@ function makeSession(
     preview: null,
     contradictions,
     sampleOutput: null,
+    mockupImage: null,
   };
 }
 

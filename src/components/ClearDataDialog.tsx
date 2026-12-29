@@ -2,6 +2,7 @@
 
 import { useEffect, useRef } from "react";
 import { Trash2 } from "lucide-react";
+import { useLanguage } from "./LanguageProvider";
 
 interface ClearDataDialogProps {
   open: boolean;
@@ -15,6 +16,7 @@ export function ClearDataDialog({
   onConfirm,
 }: ClearDataDialogProps) {
   const dialogRef = useRef<HTMLDialogElement>(null);
+  const { messages } = useLanguage();
 
   useEffect(() => {
     const dialog = dialogRef.current;
@@ -43,15 +45,13 @@ export function ClearDataDialog({
         </span>
         <div className="min-w-0">
           <h2 id="clear-data-title" className="m-0 text-base font-semibold">
-            Clear all saved session data?
+            {messages.clearDialogTitle}
           </h2>
           <p
             id="clear-data-desc"
             className="mt-1.5 mb-0 text-sm text-[var(--ink-secondary)]"
           >
-            This removes the pasted request, replies, extracted items, edits,
-            questions, and preview stored in your browser&apos;s local storage.
-            This cannot be undone.
+            {messages.clearDialogDesc}
           </p>
         </div>
       </div>
@@ -61,14 +61,14 @@ export function ClearDataDialog({
           onClick={onCancel}
           className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3.5 py-2 text-sm font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
         >
-          Cancel
+          {messages.cancel}
         </button>
         <button
           type="button"
           onClick={onConfirm}
           className="rounded-md border border-[var(--danger-border)] bg-[var(--danger-border)] px-3.5 py-2 text-sm font-medium text-white hover:opacity-90"
         >
-          Clear data
+          {messages.clearData}
         </button>
       </div>
     </dialog>

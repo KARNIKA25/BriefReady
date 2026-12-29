@@ -47,6 +47,7 @@ import type {
   ClientQuestion,
   Contradiction,
   DraftLayoutPreview,
+  MockupImageResult,
   PendingReplyBatch,
   SampleOutput,
   SourceDocument,
@@ -55,6 +56,8 @@ import { BriefTab } from "./BriefTab";
 import { ClearDataDialog } from "./ClearDataDialog";
 import { ConflictsTab } from "./ConflictsTab";
 import { ItemsTab } from "./ItemsTab";
+import { LanguageControls } from "./LanguageControls";
+import { useLanguage } from "./LanguageProvider";
 import { PendingChangesPanel } from "./PendingChangesPanel";
 import { PreviewTab } from "./PreviewTab";
 import { PrivacyNotice } from "./PrivacyNotice";
@@ -82,6 +85,7 @@ const TABS: { id: ActiveTab; label: string; icon: typeof ClipboardList }[] = [
 ];
 
 export function BriefReadyApp() {
+  const { messages, outputLanguage, translationError } = useLanguage();
   const [hydrated, setHydrated] = useState(false);
   const [session, setSession] = useState<BriefSession | null>(null);
   const [lastSubmittedText, setLastSubmittedText] = useState("");
@@ -99,6 +103,8 @@ export function BriefReadyApp() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const [isGeneratingSample, setIsGeneratingSample] = useState(false);
   const [sampleError, setSampleError] = useState<string | null>(null);
+  const [isGeneratingImage, setIsGeneratingImage] = useState(false);
+  const [imageError, setImageError] = useState<string | null>(null);
   const lastAutoPreviewFpRef = useRef<string | null>(null);
   const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>(
     {}
@@ -129,6 +135,7 @@ export function BriefReadyApp() {
           enforced.items
         ),
         sampleOutput: saved.sampleOutput ?? null,
+        mockupImage: saved.mockupImage ?? null,
       });
       setActiveSourceId(saved.sources[0]?.id ?? "request");
     }
@@ -186,6 +193,7 @@ export function BriefReadyApp() {
           isWebsiteProject: session.inputAssessment.isWebsiteProject,
           briefFingerprint: fp,
           sources: session.sources,
+          outputLanguage,
           items: session.items.map((item) => ({
             id: item.id,
             category: item.category,
@@ -223,7 +231,7 @@ export function BriefReadyApp() {
     } finally {
       setIsGeneratingPreview(false);
     }
-  }, [session, updateSession]);
+  }, [session, updateSession, outputLanguage]);
 
   const runGenerateSample = useCallback(async () => {
     if (!session) return;
@@ -243,6 +251,7 @@ export function BriefReadyApp() {
           isWebsiteProject: session.inputAssessment.isWebsiteProject,
           briefFingerprint: fp,
           sources: session.sources,
+          outputLanguage,
           items: session.items.map((item) => ({
             id: item.id,
             category: item.category,
@@ -278,7 +287,58 @@ export function BriefReadyApp() {
     } finally {
       setIsGeneratingSample(false);
     }
-  }, [session, updateSession]);
+  }, [session, updateSession, outputLanguage]);
+
+  const runGenerateMockupImage = useCallback(
+    async (viewport: "desktop" | "mobile") => {
+      if (!session) return;
+      setIsGeneratingImage(true);
+      setImageError(null);
+      try {
+        const response = await fetch("/api/mockup-image", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            viewport,
+            outputLanguage,
+            sources: session.sources,
+            items: session.items.map((item) => ({
+              id: item.id,
+              category: item.category,
+              title: item.title,
+              value: item.value,
+              status: item.status,
+              quote: item.quote,
+              sourceLabel: item.sourceLabel,
+              manuallyEdited: item.manuallyEdited,
+            })),
+          }),
+        });
+
+        const payload = (await response.json().catch(() => null)) as {
+          image?: MockupImageResult;
+          error?: string;
+        } | null;
+
+        if (!response.ok || !payload?.image) {
+          setImageError(
+            payload?.error ?? "Could not generate the layout mockup image."
+          );
+          return;
+        }
+
+        updateSession((prev) => ({
+          ...prev,
+          mockupImage: payload.image!,
+        }));
+      } catch {
+        setImageError("Network error while generating the mockup image.");
+      } finally {
+        setIsGeneratingImage(false);
+      }
+    },
+    [session, updateSession, outputLanguage]
+  );
 
   useEffect(() => {
     if (!session || activeTab !== "preview" || isGeneratingPreview) return;
@@ -305,7 +365,7 @@ export function BriefReadyApp() {
       const response = await fetch("/api/analyze", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ text }),
+        body: JSON.stringify({ text, outputLanguage }),
       });
 
       const payload = (await response.json().catch(() => null)) as {
@@ -354,6 +414,7 @@ export function BriefReadyApp() {
         body: JSON.stringify({
           replyText,
           sources: session.sources,
+          outputLanguage,
           items: session.items.map((item) => ({
             id: item.id,
             category: item.category,
@@ -573,6 +634,7 @@ export function BriefReadyApp() {
     setReplyError(null);
     setPreviewError(null);
     setSampleError(null);
+    setImageError(null);
     setLastSubmittedText("");
     setActiveHighlight(null);
     setActiveTab("items");
@@ -647,12 +709,13 @@ export function BriefReadyApp() {
                 BriefReady
               </span>
               <span className="hidden text-xs text-[var(--ink-muted)] sm:inline">
-                Saved locally in browser
+                {messages.savedLocally}
               </span>
             </div>
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            <LanguageControls />
             {session && (
               <>
                 <button
@@ -664,7 +727,7 @@ export function BriefReadyApp() {
                   className="inline-flex items-center gap-1.5 rounded-md border border-[var(--accent)] bg-[var(--accent)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--accent-hover)]"
                 >
                   <MessageSquarePlus aria-hidden="true" className="size-3.5" />
-                  <span>Paste client reply</span>
+                  <span>{messages.pasteClientReply}</span>
                 </button>
                 <button
                   type="button"
@@ -672,7 +735,7 @@ export function BriefReadyApp() {
                   className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
                 >
                   <RotateCcw aria-hidden="true" className="size-3.5" />
-                  <span>New request</span>
+                  <span>{messages.newRequest}</span>
                 </button>
               </>
             )}
@@ -682,10 +745,18 @@ export function BriefReadyApp() {
               className="inline-flex items-center gap-1.5 rounded-md border border-[var(--border-strong)] bg-[var(--bg-surface)] px-3 py-1.5 text-xs font-semibold text-[var(--danger-ink)] hover:border-[var(--danger-border)] hover:bg-[var(--danger-bg)]"
             >
               <Trash2 aria-hidden="true" className="size-3.5" />
-              <span>Clear data</span>
+              <span>{messages.clearData}</span>
             </button>
           </div>
         </div>
+        {translationError && (
+          <div
+            role="status"
+            className="border-t border-[var(--unclear-border)] bg-[var(--unclear-bg)] px-4 py-1.5 text-center text-xs text-[var(--unclear-ink)]"
+          >
+            {translationError}
+          </div>
+        )}
       </header>
 
       <main id="main-content" tabIndex={-1} className="flex-1">
@@ -906,7 +977,19 @@ export function BriefReadyApp() {
                           }`}
                         >
                           <Icon aria-hidden="true" className="size-4 shrink-0" />
-                          <span>{tab.label}</span>
+                          <span>
+                            {tab.id === "items"
+                              ? messages.tabItems
+                              : tab.id === "brief"
+                              ? messages.tabBrief
+                              : tab.id === "questions"
+                              ? messages.tabQuestions
+                              : tab.id === "preview"
+                              ? messages.tabWireframe
+                              : tab.id === "sample"
+                              ? messages.tabSample
+                              : messages.tabConflicts}
+                          </span>
                           {badgeCount !== null && (
                             <span
                               className={`rounded-full px-1.5 py-0.5 text-xs tabular-nums ${
@@ -1023,13 +1106,19 @@ export function BriefReadyApp() {
                     <div className="pt-4">
                       <SampleOutputTab
                         sampleOutput={session.sampleOutput}
+                        mockupImage={session.mockupImage}
                         currentFingerprint={currentFingerprint}
                         isWebsiteProject={
                           session.inputAssessment.isWebsiteProject
                         }
                         isLoading={isGeneratingSample}
                         error={sampleError}
+                        isGeneratingImage={isGeneratingImage}
+                        imageError={imageError}
                         onGenerate={() => void runGenerateSample()}
+                        onGenerateImage={(vp) =>
+                          void runGenerateMockupImage(vp)
+                        }
                       />
                     </div>
                   </div>

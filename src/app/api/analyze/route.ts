@@ -55,11 +55,12 @@ export async function POST(request: Request) {
   }
 
   const requestText = parsedInput.data.text;
+  const outputLanguage = parsedInput.data.outputLanguage;
 
   try {
     const result = await callStructuredLlm({
       systemInstruction: ANALYZE_SYSTEM_INSTRUCTION,
-      userPrompt: buildAnalyzeUserPrompt(requestText),
+      userPrompt: buildAnalyzeUserPrompt(requestText, outputLanguage),
       jsonSchema: ANALYZE_GEMINI_JSON_SCHEMA,
       zodSchema: analyzeResponseSchema,
     });
@@ -150,6 +151,7 @@ export async function POST(request: Request) {
       preview: null,
       contradictions: enforced.contradictions,
       sampleOutput: null,
+      mockupImage: null,
     };
 
     return NextResponse.json({ session });

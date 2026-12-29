@@ -45,7 +45,7 @@ export async function POST(request: Request) {
     );
   }
 
-  const { replyText, sources, items, questions } = parsedInput.data;
+  const { replyText, sources, items, questions, outputLanguage } = parsedInput.data;
   const replyCount = sources.filter((s) => s.kind === "reply").length + 1;
   const now = new Date().toISOString();
   const replySource: SourceDocument = {
@@ -72,6 +72,7 @@ export async function POST(request: Request) {
         newReplyId: replySource.id,
         newReplyLabel: replySource.label,
         newReplyText: replySource.text,
+        outputLanguage,
       }),
       jsonSchema: REPLY_GEMINI_JSON_SCHEMA,
       zodSchema: replyResponseSchema,

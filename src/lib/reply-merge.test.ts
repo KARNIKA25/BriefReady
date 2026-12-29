@@ -56,6 +56,7 @@ function makeSession(items: BriefItem[], questions: ClientQuestion[] = []): Brie
     preview: null,
     contradictions: [],
     sampleOutput: null,
+    mockupImage: null,
   };
 }
 

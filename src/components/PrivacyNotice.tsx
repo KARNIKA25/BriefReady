@@ -1,6 +1,7 @@
 "use client";
 
 import { ShieldAlert } from "lucide-react";
+import { useLanguage } from "./LanguageProvider";
 
 interface PrivacyNoticeProps {
   compact?: boolean;
@@ -8,6 +9,7 @@ interface PrivacyNoticeProps {
 }
 
 export function PrivacyNotice({ compact = false, id }: PrivacyNoticeProps) {
+  const { messages } = useLanguage();
   return (
     <div
       id={id}
@@ -22,12 +24,9 @@ export function PrivacyNotice({ compact = false, id }: PrivacyNoticeProps) {
       />
       <p className="m-0 leading-relaxed">
         <strong className="font-semibold text-[var(--ink-primary)]">
-          Privacy notice:
+          {messages.privacyTitle}
         </strong>{" "}
-        Do not paste passwords, secrets, or sensitive personal data. Text you
-        submit is sent to an external AI provider (Google Gemini API) through
-        this app&apos;s server to generate the brief. Your session is saved only in
-        your browser&apos;s local storage — no account or database is used.
+        {messages.privacyBody}
       </p>
     </div>
   );

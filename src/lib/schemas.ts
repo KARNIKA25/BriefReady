@@ -21,6 +21,7 @@ export const analyzeInputSchema = z.object({
       INPUT_LIMITS.MAX_CHARS,
       `Project request is too long (maximum ${INPUT_LIMITS.MAX_CHARS.toLocaleString()} characters). Please trim unnecessary email threads or attachments.`
     ),
+  outputLanguage: z.string().max(16).optional(),
 });
 
 export const rawExtractedItemSchema = z.object({
@@ -269,6 +270,7 @@ export const replyInputSchema = z.object({
   sources: z.array(sourceDocumentInputSchema).min(1).max(20),
   items: z.array(briefItemContextSchema).max(100),
   questions: z.array(clientQuestionContextSchema).max(50),
+  outputLanguage: z.string().max(16).optional(),
 });
 
 export const rawReplyItemChangeSchema = z.object({
@@ -441,6 +443,7 @@ export const previewInputSchema = z.object({
   isWebsiteProject: z.boolean(),
   sources: z.array(sourceDocumentInputSchema).min(1).max(20),
   items: z.array(briefItemContextSchema).max(100),
+  outputLanguage: z.string().max(16).optional(),
 });
 
 export const rawPreviewFieldSchema = z.object({
@@ -571,6 +574,7 @@ export const sampleOutputInputSchema = z.object({
   isWebsiteProject: z.boolean(),
   sources: z.array(sourceDocumentInputSchema).min(1).max(20),
   items: z.array(briefItemContextSchema).max(100),
+  outputLanguage: z.string().max(16).optional(),
 });
 
 export const sampleCardItemSchema = z.object({

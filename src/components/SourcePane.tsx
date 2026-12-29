@@ -3,6 +3,7 @@
 import { FileText, MessageSquarePlus, X } from "lucide-react";
 import { useEffect, useRef } from "react";
 import type { SourceDocument } from "@/lib/types";
+import { useLanguage } from "./LanguageProvider";
 
 export interface SourceHighlight {
   sourceId: string;
@@ -30,6 +31,7 @@ export function SourcePane({
 }: SourcePaneProps) {
   const asideRef = useRef<HTMLElement>(null);
   const markRef = useRef<HTMLElement>(null);
+  const { messages } = useLanguage();
 
   const activeSource =
     sources.find((source) => source.id === activeSourceId) ?? sources[0];
@@ -70,7 +72,7 @@ export function SourcePane({
         <div className="flex items-center gap-2">
           <FileText aria-hidden="true" className="size-4 text-[var(--accent)]" />
           <h2 className="m-0 text-sm font-semibold text-[var(--ink-primary)]">
-            Source text
+            {messages.sourceText}
           </h2>
           <span className="text-xs text-[var(--ink-muted)]">
             ({sources.length})
@@ -83,7 +85,7 @@ export function SourcePane({
             className="inline-flex items-center gap-1 rounded-md border border-[var(--accent)] bg-[var(--accent-soft)] px-2.5 py-1 text-xs font-semibold text-[var(--accent)] hover:opacity-90"
           >
             <MessageSquarePlus aria-hidden="true" className="size-3.5" />
-            <span>Add client reply</span>
+            <span>{messages.addClientReply}</span>
           </button>
         )}
       </div>
@@ -128,7 +130,7 @@ export function SourcePane({
             className="inline-flex items-center gap-1 rounded border border-[var(--highlight-border)] bg-[var(--bg-surface)] px-2 py-0.5 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
           >
             <X aria-hidden="true" className="size-3" />
-            <span>Clear</span>
+            <span>{messages.clearHighlight}</span>
           </button>
         </div>
       )}
