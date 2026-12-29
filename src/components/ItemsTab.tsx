@@ -1,6 +1,6 @@
 "use client";
 
-import { Plus, Trash2 } from "lucide-react";
+import { Highlighter, Plus, Trash2 } from "lucide-react";
 import { useState } from "react";
 import {
   BRIEF_CATEGORIES,
@@ -11,20 +11,32 @@ import {
   type BriefCategory,
   type BriefItem,
   type ItemStatus,
+  type SourceDocument,
 } from "@/lib/types";
-import { ItemStatusBadge, ManualEditBadge } from "./StatusBadge";
+import type { SourceHighlight } from "./SourcePane";
+import {
+  ItemStatusBadge,
+  ManualEditBadge,
+  UnverifiedQuoteBadge,
+} from "./StatusBadge";
 
 interface ItemsTabProps {
   items: BriefItem[];
+  sources: SourceDocument[];
+  activeHighlight: SourceHighlight | null;
+  onHighlight: (highlight: SourceHighlight) => void;
   onUpdateItem: (id: string, patch: Partial<BriefItem>) => void;
   onAddItem: (category: BriefCategory) => void;
   onDeleteItem: (id: string) => void;
 }
 
-type StatusFilter = "all" | ItemStatus;
+type StatusFilter = "all" | ItemStatus | "unverified";
 
 export function ItemsTab({
   items,
+  sources,
+  activeHighlight,
+  onHighlight,
   onUpdateItem,
   onAddItem,
   onDeleteItem,
@@ -37,12 +49,40 @@ export function ItemsTab({
     confirmed: items.filter((i) => i.status === "confirmed").length,
     unclear: items.filter((i) => i.status === "unclear").length,
     missing: items.filter((i) => i.status === "missing").length,
+    unverified: items.filter((i) => i.quoteVerification.status === "failed")
+      .length,
   };
 
-  const filteredItems =
-    statusFilter === "all"
-      ? items
-      : items.filter((item) => item.status === statusFilter);
+  const filteredItems = items.filter((item) => {
+    if (statusFilter === "all") return true;
+    if (statusFilter === "unverified") {
+      return item.quoteVerification.status === "failed";
+    }
+    return item.status === statusFilter;
+  });
+
+  const filters: { id: StatusFilter; label: string }[] = [
+    { id: "all", label: "All" },
+    ...ITEM_STATUSES.map((st) => ({ id: st, label: STATUS_LABELS[st] })),
+    { id: "unverified", label: "Quote unverified" },
+  ];
+
+  function triggerHighlight(item: BriefItem) {
+    if (
+      item.quoteVerification.status !== "verified" ||
+      item.quoteVerification.startIndex === null ||
+      item.quoteVerification.endIndex === null ||
+      !item.sourceId
+    ) {
+      return;
+    }
+    onHighlight({
+      sourceId: item.sourceId,
+      startIndex: item.quoteVerification.startIndex,
+      endIndex: item.quoteVerification.endIndex,
+      label: item.title,
+    });
+  }
 
   return (
     <div className="flex flex-col gap-5">
@@ -51,22 +91,21 @@ export function ItemsTab({
         aria-label="Filter items by status"
         className="flex flex-wrap items-center gap-2"
       >
-        {(["all", ...ITEM_STATUSES] as StatusFilter[]).map((filter) => {
-          const active = statusFilter === filter;
-          const label = filter === "all" ? "All" : STATUS_LABELS[filter];
+        {filters.map((filter) => {
+          const active = statusFilter === filter.id;
           return (
             <button
-              key={filter}
+              key={filter.id}
               type="button"
               aria-pressed={active}
-              onClick={() => setStatusFilter(filter)}
+              onClick={() => setStatusFilter(filter.id)}
               className={`rounded-full border px-3 py-1 text-xs font-semibold transition-colors ${
                 active
                   ? "border-[var(--accent)] bg-[var(--accent)] text-white"
                   : "border-[var(--border-strong)] bg-[var(--bg-surface)] text-[var(--ink-primary)] hover:bg-[var(--bg-subtle)]"
               }`}
             >
-              {label} ({counts[filter]})
+              {filter.label} ({counts[filter.id]})
             </button>
           );
         })}
@@ -113,18 +152,35 @@ export function ItemsTab({
                 <p className="m-0 rounded-lg border border-dotted border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3.5 py-2.5 text-xs text-[var(--ink-secondary)]">
                   {statusFilter === "all"
                     ? "No items listed yet — To be confirmed."
-                    : `No ${STATUS_LABELS[statusFilter].toLowerCase()} items in this category.`}
+                    : `No items matching "${filters.find((f) => f.id === statusFilter)?.label}" in this category.`}
                 </p>
               ) : (
                 <ul className="m-0 flex list-none flex-col gap-2.5 p-0">
                   {categoryItems.map((item) => {
                     const isEditing = editingId === item.id;
-                    const borderClass =
-                      item.status === "confirmed"
-                        ? "border-solid border-[var(--border-default)]"
-                        : item.status === "unclear"
-                        ? "border-dashed border-[var(--unclear-border)]"
-                        : "border-dotted border-[var(--missing-border)]";
+                    const isUnverified =
+                      item.quoteVerification.status === "failed";
+                    const canHighlight =
+                      item.quoteVerification.status === "verified" &&
+                      item.quoteVerification.startIndex !== null &&
+                      item.sourceId !== null;
+                    const isHighlighted =
+                      canHighlight &&
+                      activeHighlight?.sourceId === item.sourceId &&
+                      activeHighlight.startIndex ===
+                        item.quoteVerification.startIndex &&
+                      activeHighlight.endIndex ===
+                        item.quoteVerification.endIndex;
+
+                    const borderClass = isHighlighted
+                      ? "border-solid border-[var(--highlight-border)] ring-2 ring-[var(--highlight-bg)]"
+                      : isUnverified
+                      ? "border-dashed border-[var(--danger-border)]"
+                      : item.status === "confirmed"
+                      ? "border-solid border-[var(--border-default)]"
+                      : item.status === "unclear"
+                      ? "border-dashed border-[var(--unclear-border)]"
+                      : "border-dotted border-[var(--missing-border)]";
 
                     return (
                       <li
@@ -134,6 +190,7 @@ export function ItemsTab({
                         {isEditing ? (
                           <ItemEditor
                             item={item}
+                            sources={sources}
                             onChange={(patch) => onUpdateItem(item.id, patch)}
                             onDone={() => setEditingId(null)}
                             onDelete={() => {
@@ -149,9 +206,24 @@ export function ItemsTab({
                                   {item.title}
                                 </span>
                                 <ItemStatusBadge status={item.status} />
+                                {isUnverified && <UnverifiedQuoteBadge />}
                                 {item.manuallyEdited && <ManualEditBadge />}
                               </div>
                               <div className="flex items-center gap-1.5">
+                                {canHighlight && (
+                                  <button
+                                    type="button"
+                                    onClick={() => triggerHighlight(item)}
+                                    aria-label={`Highlight quote for ${item.title} in source`}
+                                    className="inline-flex items-center gap-1 rounded border border-[var(--border-strong)] bg-[var(--bg-surface)] px-2 py-1 text-xs font-medium text-[var(--ink-primary)] hover:bg-[var(--unclear-bg)]"
+                                  >
+                                    <Highlighter
+                                      aria-hidden="true"
+                                      className="size-3.5"
+                                    />
+                                    <span>Highlight</span>
+                                  </button>
+                                )}
                                 <button
                                   type="button"
                                   onClick={() => setEditingId(item.id)}
@@ -175,13 +247,38 @@ export function ItemsTab({
                               {item.value}
                             </p>
 
-                            {item.quote && (
-                              <blockquote className="m-0 rounded-md border-l-2 border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-xs text-[var(--ink-secondary)]">
-                                <span className="font-medium text-[var(--ink-primary)]">
-                                  {item.sourceLabel ?? "Original request"}:
-                                </span>{" "}
-                                &ldquo;{item.quote}&rdquo;
-                              </blockquote>
+                            {item.quote &&
+                              (canHighlight ? (
+                                <button
+                                  type="button"
+                                  onClick={() => triggerHighlight(item)}
+                                  className="m-0 w-full cursor-pointer rounded-md border-0 border-l-2 border-solid border-[var(--border-strong)] bg-[var(--bg-subtle)] px-3 py-2 text-left text-xs text-[var(--ink-secondary)] transition-colors hover:border-[var(--highlight-border)] hover:bg-[var(--unclear-bg)]"
+                                >
+                                  <span className="font-semibold text-[var(--ink-primary)]">
+                                    {item.sourceLabel ?? "Original request"}:
+                                  </span>{" "}
+                                  &ldquo;{item.quote}&rdquo;
+                                </button>
+                              ) : (
+                                <blockquote className="m-0 rounded-md border-l-2 border-dashed border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-ink)]">
+                                  <span className="font-semibold">
+                                    {item.sourceLabel ?? "Original request"}{" "}
+                                    (unverified):
+                                  </span>{" "}
+                                  &ldquo;{item.quote}&rdquo;
+                                  {item.quoteVerification.reason && (
+                                    <span className="mt-1 block text-[var(--danger-ink)]">
+                                      {item.quoteVerification.reason}
+                                    </span>
+                                  )}
+                                </blockquote>
+                              ))}
+
+                            {!item.quote && isUnverified && (
+                              <p className="m-0 rounded-md border border-dashed border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-2 text-xs text-[var(--danger-ink)]">
+                                {item.quoteVerification.reason ??
+                                  "Quote missing — downgraded to Unclear for review."}
+                              </p>
                             )}
 
                             {item.note && (
@@ -206,11 +303,13 @@ export function ItemsTab({
 
 function ItemEditor({
   item,
+  sources,
   onChange,
   onDone,
   onDelete,
 }: {
   item: BriefItem;
+  sources: SourceDocument[];
   onChange: (patch: Partial<BriefItem>) => void;
   onDone: () => void;
   onDelete: () => void;
@@ -271,9 +370,16 @@ function ItemEditor({
                 onChange({
                   status: nextStatus,
                   quote: nextStatus === "missing" ? null : item.quote,
-                  sourceId: nextStatus === "missing" ? null : item.sourceId,
+                  sourceId:
+                    nextStatus === "missing"
+                      ? null
+                      : item.sourceId ?? sources[0]?.id ?? "request",
                   sourceLabel:
-                    nextStatus === "missing" ? null : item.sourceLabel,
+                    nextStatus === "missing"
+                      ? null
+                      : item.sourceLabel ??
+                        sources[0]?.label ??
+                        "Original request",
                 });
               }}
               className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1.5 text-sm text-[var(--ink-primary)]"
@@ -305,24 +411,60 @@ function ItemEditor({
       </div>
 
       {item.status !== "missing" && (
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor={`item-quote-${item.id}`}
-            className="text-xs font-semibold text-[var(--ink-secondary)]"
-          >
-            Exact source quote
-          </label>
-          <textarea
-            id={`item-quote-${item.id}`}
-            rows={2}
-            value={item.quote ?? ""}
-            onChange={(e) =>
-              onChange({
-                quote: e.target.value.length > 0 ? e.target.value : null,
-              })
-            }
-            className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
-          />
+        <div className="flex flex-col gap-2">
+          {sources.length > 1 && (
+            <div className="flex flex-col gap-1">
+              <label
+                htmlFor={`item-source-${item.id}`}
+                className="text-xs font-semibold text-[var(--ink-secondary)]"
+              >
+                Source document
+              </label>
+              <select
+                id={`item-source-${item.id}`}
+                value={item.sourceId ?? sources[0]?.id ?? "request"}
+                onChange={(e) => {
+                  const chosen = sources.find((s) => s.id === e.target.value);
+                  onChange({
+                    sourceId: e.target.value,
+                    sourceLabel: chosen?.label ?? e.target.value,
+                  });
+                }}
+                className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2 py-1.5 text-xs text-[var(--ink-primary)]"
+              >
+                {sources.map((src) => (
+                  <option key={src.id} value={src.id}>
+                    {src.label}
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+          <div className="flex flex-col gap-1">
+            <label
+              htmlFor={`item-quote-${item.id}`}
+              className="text-xs font-semibold text-[var(--ink-secondary)]"
+            >
+              Exact source quote (verified automatically; failed quotes revert
+              to Unclear)
+            </label>
+            <textarea
+              id={`item-quote-${item.id}`}
+              rows={2}
+              value={item.quote ?? ""}
+              onChange={(e) =>
+                onChange({
+                  quote: e.target.value.length > 0 ? e.target.value : null,
+                })
+              }
+              className="rounded-md border border-[var(--border-strong)] bg-[var(--bg-canvas)] px-2.5 py-1.5 text-xs text-[var(--ink-primary)]"
+            />
+          </div>
+          {item.quoteVerification.status === "failed" && (
+            <p className="m-0 text-xs text-[var(--danger-ink)]">
+              Verification failed: {item.quoteVerification.reason}
+            </p>
+          )}
         </div>
       )}
 

@@ -1,7 +1,5 @@
 import { NextResponse } from "next/server";
-import {
-  generateBriefSections,
-} from "@/lib/brief-builder";
+import { generateBriefSections } from "@/lib/brief-builder";
 import {
   callStructuredLlm,
   LlmConfigError,
@@ -12,12 +10,18 @@ import {
   ANALYZE_SYSTEM_INSTRUCTION,
   buildAnalyzeUserPrompt,
 } from "@/lib/llm/prompts";
+import { verifyItemsAgainstSources } from "@/lib/quote-verifier";
 import {
   ANALYZE_GEMINI_JSON_SCHEMA,
   analyzeInputSchema,
   analyzeResponseSchema,
 } from "@/lib/schemas";
-import type { BriefItem, BriefSession, ClientQuestion, SourceDocument } from "@/lib/types";
+import type {
+  BriefItem,
+  BriefSession,
+  ClientQuestion,
+  SourceDocument,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 export const maxDuration = 60;
@@ -28,7 +32,11 @@ export async function POST(request: Request) {
     body = await request.json();
   } catch {
     return NextResponse.json(
-      { error: "Invalid request body. Expected JSON.", code: "BAD_REQUEST", retryable: false },
+      {
+        error: "Invalid request body. Expected JSON.",
+        code: "BAD_REQUEST",
+        retryable: false,
+      },
       { status: 400 }
     );
   }
@@ -61,7 +69,7 @@ export async function POST(request: Request) {
       createdAt: now,
     };
 
-    const items: BriefItem[] = result.data.items.map((raw, idx) => {
+    const rawItems: BriefItem[] = result.data.items.map((raw, idx) => {
       const id = raw.id.trim() || `item-${idx + 1}`;
       const isMissing = raw.status === "missing";
       const cleanQuote = isMissing ? null : raw.quote?.trim() || null;
@@ -73,11 +81,11 @@ export async function POST(request: Request) {
         value: raw.value.trim(),
         status: raw.status,
         quote: cleanQuote,
-        sourceId: isMissing || !cleanQuote ? null : requestSource.id,
-        sourceLabel: isMissing || !cleanQuote ? null : requestSource.label,
+        sourceId: isMissing ? null : requestSource.id,
+        sourceLabel: isMissing ? null : requestSource.label,
         note: raw.note?.trim() || null,
         quoteVerification: {
-          status: isMissing ? "not_applicable" : "verified",
+          status: "not_applicable",
           startIndex: null,
           endIndex: null,
           matchedText: null,
@@ -87,6 +95,9 @@ export async function POST(request: Request) {
         checklistDone: false,
       };
     });
+
+    // Deterministic code-side quote verification; failed quotes downgrade to Unclear.
+    const verifiedItems = verifyItemsAgainstSources(rawItems, [requestSource]);
 
     const questions: ClientQuestion[] = result.data.questions.map((raw, idx) => ({
       id: raw.id.trim() || `q-${idx + 1}`,
@@ -105,10 +116,14 @@ export async function POST(request: Request) {
       modelUsed: result.model,
       inputAssessment: result.data.inputAssessment,
       sources: [requestSource],
-      items,
+      items: verifiedItems,
       questions,
       brief: {
-        sections: generateBriefSections(items, result.data.projectOverview),
+        // Brief is built AFTER quote verification so downgraded items read "To be confirmed".
+        sections: generateBriefSections(
+          verifiedItems,
+          result.data.projectOverview
+        ),
         manuallyEditedKeys: [],
       },
     };

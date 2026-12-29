@@ -7,6 +7,7 @@ import {
   Info,
   OctagonAlert,
   PencilLine,
+  ShieldAlert,
 } from "lucide-react";
 import {
   PRIORITY_LABELS,
@@ -36,6 +37,15 @@ export function ItemStatusBadge({ status }: { status: ItemStatus }) {
     <span className="inline-flex items-center gap-1 rounded-full border border-dotted border-[var(--missing-border)] bg-[var(--missing-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--missing-ink)]">
       <CircleDashed aria-hidden="true" className="size-3.5 shrink-0" />
       <span>{STATUS_LABELS.missing}</span>
+    </span>
+  );
+}
+
+export function UnverifiedQuoteBadge() {
+  return (
+    <span className="inline-flex items-center gap-1 rounded-full border border-dashed border-[var(--danger-border)] bg-[var(--danger-bg)] px-2.5 py-0.5 text-xs font-semibold text-[var(--danger-ink)]">
+      <ShieldAlert aria-hidden="true" className="size-3.5 shrink-0" />
+      <span>Quote unverified — flagged for review</span>
     </span>
   );
 }

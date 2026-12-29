@@ -10,6 +10,10 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { syncBriefSectionsPreservingManual } from "@/lib/brief-builder";
+import {
+  verifyItemAgainstSources,
+  verifyItemsAgainstSources,
+} from "@/lib/quote-verifier";
 import { clearSession, loadSession, saveSession } from "@/lib/storage";
 import type {
   BriefCategory,
@@ -24,7 +28,7 @@ import { ItemsTab } from "./ItemsTab";
 import { PrivacyNotice } from "./PrivacyNotice";
 import { QuestionsTab } from "./QuestionsTab";
 import { RequestIntake } from "./RequestIntake";
-import { SourcePane } from "./SourcePane";
+import { SourcePane, type SourceHighlight } from "./SourcePane";
 
 type ActiveTab = "items" | "brief" | "questions";
 
@@ -42,13 +46,25 @@ export function BriefReadyApp() {
   const [analyzeError, setAnalyzeError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<ActiveTab>("items");
   const [activeSourceId, setActiveSourceId] = useState("request");
+  const [activeHighlight, setActiveHighlight] =
+    useState<SourceHighlight | null>(null);
   const [clearDialogOpen, setClearDialogOpen] = useState(false);
-  const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>({});
+  const tabRefs = useRef<Partial<Record<ActiveTab, HTMLButtonElement | null>>>(
+    {}
+  );
 
   useEffect(() => {
     const saved = loadSession();
     if (saved) {
-      setSession(saved);
+      const reVerifiedItems = verifyItemsAgainstSources(
+        saved.items,
+        saved.sources
+      );
+      setSession({
+        ...saved,
+        items: reVerifiedItems,
+        brief: syncBriefSectionsPreservingManual(saved.brief, reVerifiedItems),
+      });
       setActiveSourceId(saved.sources[0]?.id ?? "request");
     }
     setHydrated(true);
@@ -93,6 +109,7 @@ export function BriefReadyApp() {
 
       setSession(payload.session);
       setActiveSourceId(payload.session.sources[0]?.id ?? "request");
+      setActiveHighlight(null);
       setActiveTab("items");
     } catch {
       setAnalyzeError(
@@ -111,20 +128,37 @@ export function BriefReadyApp() {
     });
   }
 
+  function handleHighlight(highlight: SourceHighlight) {
+    setActiveSourceId(highlight.sourceId);
+    setActiveHighlight(highlight);
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      document
+        .getElementById("source-pane")
+        ?.scrollIntoView({ behavior: "smooth", block: "start" });
+    }
+  }
+
   function handleUpdateItem(id: string, patch: Partial<BriefItem>) {
+    const onlyChecklist =
+      Object.keys(patch).length === 1 && "checklistDone" in patch;
+
     updateSession((prev) => {
-      const nextItems = prev.items.map((item) =>
-        item.id === id
-          ? {
-              ...item,
-              ...patch,
-              manuallyEdited:
-                Object.keys(patch).length === 1 && "checklistDone" in patch
-                  ? item.manuallyEdited
-                  : true,
-            }
-          : item
-      );
+      const nextItems = prev.items.map((item) => {
+        if (item.id !== id) return item;
+        const updated: BriefItem = {
+          ...item,
+          ...patch,
+          manuallyEdited: onlyChecklist ? item.manuallyEdited : true,
+        };
+        if (
+          "status" in patch ||
+          "quote" in patch ||
+          "sourceId" in patch
+        ) {
+          return verifyItemAgainstSources(updated, prev.sources);
+        }
+        return updated;
+      });
       return {
         ...prev,
         items: nextItems,
@@ -248,6 +282,7 @@ export function BriefReadyApp() {
     setSession(null);
     setAnalyzeError(null);
     setLastSubmittedText("");
+    setActiveHighlight(null);
     setActiveTab("items");
     setClearDialogOpen(false);
   }
@@ -270,6 +305,11 @@ export function BriefReadyApp() {
       btn?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
   }
+
+  const unverifiedCount = session
+    ? session.items.filter((i) => i.quoteVerification.status === "failed")
+        .length
+    : 0;
 
   return (
     <div className="flex min-h-[100dvh] flex-col">
@@ -367,16 +407,20 @@ export function BriefReadyApp() {
                   unclear,{" "}
                   {session.items.filter((i) => i.status === "missing").length}{" "}
                   missing
+                  {unverifiedCount > 0
+                    ? ` · ${unverifiedCount} unverified quote${unverifiedCount === 1 ? "" : "s"}`
+                    : ""}
                 </p>
               </div>
-              {session.inputAssessment.kind === "project_request" &&
-                session.items.filter((i) => i.status === "confirmed").length ===
-                  0 && (
-                  <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--unclear-border)] bg-[var(--unclear-bg)] px-3 py-1 text-xs font-semibold text-[var(--unclear-ink)]">
-                    <AlertTriangle aria-hidden="true" className="size-3.5" />
-                    <span>No confirmed facts yet</span>
+              {unverifiedCount > 0 && (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-[var(--danger-border)] bg-[var(--danger-bg)] px-3 py-1 text-xs font-semibold text-[var(--danger-ink)]">
+                  <AlertTriangle aria-hidden="true" className="size-3.5" />
+                  <span>
+                    {unverifiedCount} unverified quote
+                    {unverifiedCount === 1 ? "" : "s"} downgraded to Unclear
                   </span>
-                )}
+                </span>
+              )}
             </div>
 
             <PrivacyNotice compact />
@@ -386,6 +430,8 @@ export function BriefReadyApp() {
                 sources={session.sources}
                 activeSourceId={activeSourceId}
                 onSelectSource={setActiveSourceId}
+                highlight={activeHighlight}
+                onClearHighlight={() => setActiveHighlight(null)}
               />
 
               <section aria-label="Brief workspace" className="min-w-0">
@@ -449,6 +495,9 @@ export function BriefReadyApp() {
                   <div className="pt-4">
                     <ItemsTab
                       items={session.items}
+                      sources={session.sources}
+                      activeHighlight={activeHighlight}
+                      onHighlight={handleHighlight}
                       onUpdateItem={handleUpdateItem}
                       onAddItem={handleAddItem}
                       onDeleteItem={handleDeleteItem}
